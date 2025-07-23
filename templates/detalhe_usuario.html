@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+
+{% block page_title %}
+    Gerenciar Contratos: {{ user.nome_completo }}
+{% endblock %}
+
+{% block content %}
+    <header class="page-header">
+        <div>
+            <h1>{{ user.nome_completo }}</h1>
+            <p class="text-secondary">{{ user.tipo_usuario }} • {{ user.email }}</p>
+        </div>
+    </header>
+
+    <section class="contracts-section">
+        <h3>Valores de Repasse por Operadora e Serviço</h3>
+        <p class="text-secondary">Defina ou atualize o valor para cada combinação abaixo. Para remover um contrato, apague o valor e salve.</p>
+        
+        {% for operadora in operadoras %}
+            <article class="contract-group-card">
+                <header class="card-header">
+                    <h4>{{ operadora.nome }}</h4>
+                </header>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Serviço</th>
+                                <th style="width: 180px;">Valor (R$)</th>
+                                <th style="width: 130px; text-align: right;">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for servico in servicos %}
+                                <form action="{{ url_for('salvar_contrato') }}" method="POST" class="contract-row-form">
+                                    <input type="hidden" name="id_user" value="{{ user.id }}">
+                                    <input type="hidden" name="id_operadora" value="{{ operadora.id }}">
+                                    <input type="hidden" name="id_servico" value="{{ servico.id }}">
+
+                                    <td>{{ servico.nome }}</td>
+                                    <td>
+                                        <input type="number" name="valor" step="0.01" min="0" 
+                                               value="{{ valores_existentes.get((operadora.id, servico.id), '') }}"
+                                               placeholder="Não definido"
+                                               class="valor-input">
+                                    </td>
+                                    <td class="actions-cell">
+                                        <button type="submit" class="btn-sm btn-primary">
+                                            <i data-lucide="save"></i>
+                                            <span>Salvar</span>
+                                        </button>
+                                    </td>
+                                </form>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        {% endfor %}
+    </section>
+{% endblock %}

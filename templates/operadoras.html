@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+
+{% block page_title %}
+    Gerenciar Operadoras
+{% endblock %}
+
+{% block content %}
+    <header class="page-header">
+        <h1>Operadoras</h1>
+        <div class="header-controls">
+            <button id="open-modal-btn" class="btn-primary">
+                <i data-lucide="plus-circle"></i>
+                <span>Nova Operadora</span>
+            </button>
+        </div>
+    </header>
+
+    <div class="data-list-card">
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Nome da Operadora</th>
+                        <th>CNPJ</th>
+                        <th style="width: 250px;">Método de Cálculo de Repasse</th>
+                        <th style="text-align: right;">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for operadora in operadoras %}
+                    <tr>
+                        <td>{{ operadora.nome }}</td>
+                        <td>{{ operadora.cnpj or 'N/A' }}</td>
+                        <td>
+                            <form action="{{ url_for('atualizar_metodo_operadora', id=operadora.id) }}" method="POST">
+                                <select name="metodo_calculo" onchange="this.form.submit()" class="form-control-sm">
+                                    <option value="Total" {% if operadora.metodo_calculo == 'Total' %}selected{% endif %}>
+                                        Total de Lançamentos
+                                    </option>
+                                    <option value="Por Senha" {% if operadora.metodo_calculo == 'Por Senha' %}selected{% endif %}>
+                                        Por Senhas Únicas
+                                    </option>
+                                </select>
+                            </form>
+                        </td>
+                        <td class="actions-cell">
+                            <a href="{{ url_for('gerir_contratos_operadora', id_operadora=operadora.id) }}" role="button" class="btn-sm outline">
+                                <i data-lucide="file-text"></i>
+                                <span>Contratos de Receita</span>
+                            </a>
+                            <a href="#" role="button" class="btn-sm btn-danger">
+                                <i data-lucide="trash-2"></i>
+                                <span>Excluir</span>
+                            </a>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="4" style="text-align: center; padding: 2rem;">
+                            Nenhuma operadora encontrada. Clique em "Nova Operadora" para começar.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="operadora-modal" class="modal-overlay">
+        <article class="modal-content" style="max-width: 600px;">
+            <header>
+                <button class="modal-close" aria-label="Fechar">×</button>
+                <h2 style="margin-bottom: 0;">Cadastrar Nova Operadora</h2>
+            </header>
+            <form action="{{ url_for('operadoras_page') }}" method="POST" class="modal-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="nome">Nome da Operadora</label>
+                        <input type="text" id="nome" name="nome" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="cnpj">CNPJ (Opcional)</label>
+                        <input type="text" id="cnpj" name="cnpj">
+                    </div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label for="metodo_calculo">Método de Cálculo de Repasse</label>
+                        <select id="metodo_calculo" name="metodo_calculo" required>
+                            <option value="Total" selected>Total de Lançamentos</option>
+                            <option value="Por Senha">Por Senhas Únicas</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <footer class="form-footer">
+                    <button type="submit" class="btn-primary">
+                        <i data-lucide="save"></i>
+                        <span>Salvar Operadora</span>
+                    </button>
+                </footer>
+            </form>
+        </article>
+    </div>
+
+<script>
+    // Seu script para o modal (não precisa de alteração)
+    const modal = document.getElementById('operadora-modal');
+    const openBtn = document.getElementById('open-modal-btn');
+    const closeBtn = document.querySelector('#operadora-modal .modal-close');
+
+    if (openBtn) {
+        openBtn.addEventListener('click', () => { modal.style.display = 'flex'; });
+    }
+    if (closeBtn) {
+        closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
+    }
+    window.addEventListener('click', (event) => { 
+        if (event.target == modal) { 
+            modal.style.display = 'none'; 
+        } 
+    });
+    
+    // Ativa os ícones da biblioteca Lucide
+    if (typeof lucide !== 'undefined') {
+        lucide.createIcons();
+    }
+</script>
+
+{% endblock %}

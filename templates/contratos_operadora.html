@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% block page_title %} Contratos de Receita: {{ operadora.nome }} {% endblock %}
+{% block content %}
+    <header class="page-header">
+        <h1>Contratos de Receita</h1>
+        <p class="text-secondary">Gerindo contratos para a operadora: <strong>{{ operadora.nome }}</strong></p>
+    </header>
+
+    <article class="form-card">
+        <header class="card-header"><h3>Adicionar Novo Contrato de Receita</h3></header>
+        <form method="POST" action="{{ url_for('gerir_contratos_operadora', id_operadora=operadora.id) }}" style="padding: 1.5rem 2.5rem 2.5rem 2.5rem;">
+            <div class="form-grid">
+                <div class="form-group" id="campo_servico">
+                    <label for="servico">Serviço</label>
+                    <select id="servico" name="id_servico"><option value="" disabled selected>-- Selecione --</option>{% for s in servicos %}<option value="{{ s.id }}">{{ s.nome }}</option>{% endfor %}</select>
+                </div>
+                <div class="form-group">
+                    <label for="tipo_contrato">Tipo de Contrato</label>
+                    <select id="tipo_contrato" name="tipo_contrato" required>
+                        <option value="Por Demanda">Por Demanda (com teto)</option>
+                        <option value="Global">Global (Valor Fixo Mensal)</option>
+                    </select>
+                </div>
+                <div class="form-group" id="campo_valor_mensal" style="display: none;">
+                    <label for="valor_mensal">Valor Mensal Fixo (R$)</label>
+                    <input type="number" step="0.01" id="valor_mensal" name="valor_mensal" placeholder="Ex: 5000.00">
+                </div>
+            </div>
+            <footer class="form-footer"><button type="submit" class="btn-primary"><i data-lucide="plus-circle"></i><span>Adicionar Contrato</span></button></footer>
+        </form>
+    </article>
+
+    <article class="data-list-card" style="margin-top: 2.5rem;">
+        <header class="card-header"><h3>Contratos Atuais</h3></header>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Serviço</th><th>Tipo</th><th>Valor</th><th style="text-align: right;">Ações</th></tr></thead>
+                <tbody>
+                    {% for contrato in contratos %}
+                    <tr>
+                        <td>{{ contrato.servico.nome if contrato.servico else 'N/A (Global)' }}</td>
+                        <td>{{ contrato.tipo_contrato }}</td>
+                        <td>{% if contrato.tipo_contrato == 'Global' %}R$ {{ "%.2f"|format(contrato.valor_mensal)|replace('.', ',') }} / mês{% else %}Preços por Faixa{% endif %}</td>
+                        <td class="actions-cell">
+                            {% if contrato.tipo_contrato == 'Por Demanda' %}
+                                <a href="{{ url_for('gerir_faixas_preco', id_contrato=contrato.id) }}" role="button" class="btn-sm outline"><i data-lucide="layers"></i><span>Gerir Faixas</span></a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" style="text-align: center; padding: 2rem;">Nenhum contrato definido.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+
+<script>
+    const tipoContratoSelect = document.getElementById('tipo_contrato');
+    const campoServico = document.getElementById('campo_servico');
+    const campoValorMensal = document.getElementById('campo_valor_mensal');
+    tipoContratoSelect.addEventListener('change', () => {
+        if (tipoContratoSelect.value === 'Global') {
+            campoServico.style.display = 'none';
+            campoValorMensal.style.display = 'block';
+        } else {
+            campoServico.style.display = 'block';
+            campoValorMensal.style.display = 'none';
+        }
+    });
+    // Garante o estado inicial correto
+    if(tipoContratoSelect.value === 'Global') campoServico.style.display = 'none';
+</script>
+{% endblock %}

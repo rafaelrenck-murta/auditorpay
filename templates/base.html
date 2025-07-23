@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{% endblock %} - AuditorPay</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body data-theme="dark"> 
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="flash-container">
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }}">
+                    <span>{{ message }}</span>
+                    <button class="close-alert" onclick="this.parentElement.style.display='none';">&times;</button>
+                </div>
+            {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <div class="app-container">
+        <nav class="sidebar">
+            <div class="sidebar-top">
+                <a href="{{ url_for('homepage') }}">
+                    <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
+                </a>
+            </div>
+            <div class="sidebar-nav">
+                {% if current_user.is_authenticated %}
+                    {% if current_user.pode('acessar_dashboard') %}
+                        <a href="{{ url_for('homepage') }}" class="nav-item {% if request.endpoint == 'homepage' %}active{% endif %}">
+                            <i data-lucide="layout-dashboard"></i><h4>Dashboard</h4>
+                        </a>
+                    {% endif %}
+                    {% if current_user.pode('lancar_repasse') %}
+                        <a href="{{ url_for('lancamentos_page') }}" class="nav-item {% if request.endpoint == 'lancamentos_page' %}active{% endif %}">
+                            <i data-lucide="send-to-back"></i><h4>Lançar Repasse</h4>
+                        </a>
+                    {% endif %}
+                    {% if current_user.pode('acessar_financeiro') %}
+                        <a href="{{ url_for('financeiro_page') }}" class="nav-item {% if request.endpoint == 'financeiro_page' %}active{% endif %}">
+                            <i data-lucide="trending-up"></i><h4>Financeiro</h4>
+                        </a>
+                    {% endif %}
+                    {% if current_user.pode('acessar_roi') %}
+                        <a href="{{ url_for('roi_page') }}" class="nav-item {% if request.endpoint == 'roi_page' %}active{% endif %}">
+                            <i data-lucide="target"></i><h4>Análise de ROI</h4>
+                        </a>
+                    {% endif %}
+                    {% if current_user.pode('acessar_relatorios') %}
+                        <a href="{{ url_for('relatorios_page') }}" class="nav-item {% if request.endpoint == 'relatorios_page' %}active{% endif %}">
+                            <i data-lucide="file-text"></i><h4>Relatórios</h4>
+                        </a>
+                    {% endif %}
+                    {% if current_user.pode('gerir_usuarios') %}
+                        <hr class="sidebar-divider">
+                        <details class="sidebar-submenu" {% if request.endpoint in ['usuarios_page', 'operadoras_page', 'servicos_page', 'auditoria_page'] %}open{% endif %}>
+                            <summary class="nav-item">
+                                <i data-lucide="sliders-horizontal"></i><h4>Gerência</h4>
+                                <i data-lucide="chevron-right" class="chevron-icon"></i>
+                            </summary>
+                            <div class="submenu-items">
+                                <a href="{{ url_for('usuarios_page') }}" class="nav-item sub-item {% if request.endpoint == 'usuarios_page' %}active{% endif %}"><span>Usuários</span></a>
+                                <a href="{{ url_for('operadoras_page') }}" class="nav-item sub-item {% if request.endpoint == 'operadoras_page' %}active{% endif %}"><span>Operadoras</span></a>
+                                <a href="{{ url_for('servicos_page') }}" class="nav-item sub-item {% if request.endpoint == 'servicos_page' %}active{% endif %}"><span>Serviços</span></a>
+                                {% if current_user.pode('ver_auditoria') %}
+                                <a href="{{ url_for('auditoria_page') }}" class="nav-item sub-item {% if request.endpoint == 'auditoria_page' %}active{% endif %}"><span>Trilha de Auditoria</span></a>
+                                {% endif %}
+                            </div>
+                        </details>
+                    {% endif %}
+                {% endif %}
+            </div>
+            <div class="sidebar-footer">
+                {% if current_user.is_authenticated %} 
+                <div class="user-profile-section">
+                    <div class="user-info">
+                        <span class="user-name">{{ current_user.username }}</span>
+                        <span class="user-role">{{ current_user.papel.nome if current_user.papel else 'Sem papel' }}</span>
+                    </div>
+                    <a href="{{ url_for('logout_page') }}" class="logout-btn" aria-label="Sair"><i data-lucide="log-out"></i></a>
+                </div>
+                {% endif %}
+                <button id="theme-toggle" class="theme-toggle-btn">
+                    <i data-lucide="sun" class="icon-sun"></i>
+                    <i data-lucide="moon" class="icon-moon"></i>
+                    <span class="toggle-text">Mudar Tema</span>
+                </button>
+            </div>
+        </nav>
+
+        <div class="main-panel">
+            <header class="top-header">
+                <div class="notification-wrapper">
+                    <button id="notification-bell" class="notification-bell">
+                        <i data-lucide="bell"></i>
+                        {% if count_nao_lidas > 0 %}
+                            <span class="notification-badge">{{ count_nao_lidas }}</span>
+                        {% endif %}
+                    </button>
+                    <div id="notification-dropdown" class="notification-dropdown">
+                        <div class="dropdown-header">
+                            <span>Notificações</span>
+                            <a href="#">Ver Todas</a>
+                        </div>
+                        <ul class="notification-list">
+                            {% for notificacao in notificacoes_nao_lidas %}
+                                <li>
+                                    <a href="{{ url_for('marcar_notificacao_lida', id=notificacao.id) }}">
+                                        <p>{{ notificacao.mensagem }}</p>
+                                        <small>{{ notificacao.timestamp.strftime('%d/%m/%Y %H:%M') }}</small>
+                                    </a>
+                                </li>
+                            {% else %}
+                                <li class="no-notifications">Nenhuma nova notificação.</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <main class="main-content">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    <div id="chat-bubble" class="chat-bubble">
+        <i data-lucide="bot"></i>
+    </div>
+    <div id="chat-window" class="chat-window">
+        <div class="chat-header">
+            <h3>Assistente AuditorPay</h3>
+            <button id="chat-close-btn">&times;</button>
+        </div>
+        <div id="chat-messages" class="chat-messages">
+            <div class="message-bubble ai-bubble">
+                <p>Olá! Sou o Assistente AuditorPay. Como posso ajudar você hoje?</p>
+            </div>
+        </div>
+        <div class="chat-input-area">
+            <input type="text" id="chat-input" placeholder="Pergunte algo ou digite um comando...">
+            <button id="chat-send-btn"><i data-lucide="send"></i></button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // 1. Ativação dos ícones Lucide
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
+            
+            // 2. Lógica para o Toggle de Tema
+            const themeToggleBtn = document.getElementById('theme-toggle');
+            if (themeToggleBtn) {
+                const body = document.body;
+                const iconSun = document.querySelector('.icon-sun');
+                const iconMoon = document.querySelector('.icon-moon');
+                const applyTheme = (theme) => {
+                    body.setAttribute('data-theme', theme);
+                    if(iconSun) iconSun.style.display = theme === 'dark' ? 'inline-block' : 'none';
+                    if(iconMoon) iconMoon.style.display = theme === 'light' ? 'inline-block' : 'none';
+                };
+                const savedTheme = localStorage.getItem('theme');
+                const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                applyTheme(savedTheme || (prefersDark ? 'dark' : 'light'));
+                themeToggleBtn.addEventListener('click', () => {
+                    let currentTheme = body.getAttribute('data-theme');
+                    let newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+                    applyTheme(newTheme);
+                    localStorage.setItem('theme', newTheme);
+                });
+            }
+
+            // 3. Lógica do Dropdown de Notificações
+            const bell = document.getElementById('notification-bell');
+            const dropdown = document.getElementById('notification-dropdown');
+            if (bell && dropdown) {
+                bell.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    dropdown.classList.toggle('show');
+                });
+                window.addEventListener('click', (event) => {
+                    if (!bell.contains(event.target) && !dropdown.contains(event.target)) {
+                        dropdown.classList.remove('show');
+                    }
+                });
+            }
+
+            // 4. Lógica do Chat de IA
+            const chatBubble = document.getElementById('chat-bubble');
+            const chatWindow = document.getElementById('chat-window');
+            const chatCloseBtn = document.getElementById('chat-close-btn');
+            const chatMessages = document.getElementById('chat-messages');
+            const chatInput = document.getElementById('chat-input');
+            const chatSendBtn = document.getElementById('chat-send-btn');
+            if (chatBubble) {
+                chatBubble.addEventListener('click', () => {
+                    chatWindow.classList.toggle('show');
+                });
+                chatCloseBtn.addEventListener('click', () => {
+                    chatWindow.classList.remove('show');
+                });
+                const sendMessage = async () => {
+                    const messageText = chatInput.value.trim();
+                    if (messageText === '') return;
+                    const userBubble = document.createElement('div');
+                    userBubble.classList.add('message-bubble', 'user-bubble');
+                    userBubble.innerHTML = `<p>${messageText}</p>`;
+                    chatMessages.appendChild(userBubble);
+                    chatInput.value = '';
+                    chatMessages.scrollTop = chatMessages.scrollHeight;
+                    const response = await fetch("{{ url_for('processar_chat') }}", {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ message: messageText })
+                    });
+                    const data = await response.json();
+                    const aiBubble = document.createElement('div');
+                    aiBubble.classList.add('message-bubble', 'ai-bubble');
+                    aiBubble.innerHTML = `<p>${data.reply}</p>`;
+                    chatMessages.appendChild(aiBubble);
+                    chatMessages.scrollTop = chatMessages.scrollHeight;
+                };
+                chatSendBtn.addEventListener('click', sendMessage);
+                chatInput.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter') sendMessage();
+                });
+            }
+        });
+    </script>
+</body>
+</html>

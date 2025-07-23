@@ -1,0 +1,226 @@
+{% extends 'base.html' %}
+{% block page_title %}Dashboard Executivo{% endblock %}
+
+{% block content %}
+    <header class="page-header">
+        <h1>Dashboard Executivo</h1>
+        <form method="GET" action="{{ url_for('homepage') }}" class="filter-form-header">
+            <div class="filter-group">
+                <label>Período</label>
+                <div class="date-inputs">
+                    <input type="date" name="data_inicio" value="{{ request.args.get('data_inicio', '') }}">
+                    <span>até</span>
+                    <input type="date" name="data_fim" value="{{ request.args.get('data_fim', '') }}">
+                </div>
+            </div>
+            <div class="filter-group">
+                <label>Operadora</label>
+                <select name="operadora_id" onchange="this.form.submit()">
+                    <option value="">Todas as Operadoras</option>
+                    {% for op in operadoras %}
+                        <option value="{{ op.id }}" {% if request.args.get('operadora_id')|int == op.id %}selected{% endif %}>
+                            {{ op.nome }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="filter-actions">
+                 <button type="submit" class="btn-primary" title="Pesquisar"><i data-lucide="search"></i></button>
+                <a href="{{ url_for('homepage') }}" role="button" class="secondary outline" title="Limpar Filtros"><i data-lucide="rotate-ccw"></i></a>
+            </div>
+        </form>
+    </header>
+
+    <div class="stats-grid" style="grid-template-columns: repeat(4, 1fr);">
+        <article class="stat-card is-pending">
+            <h5>Pendente (Mês Atual)</h5>
+            <h2>R$ {{ "%.2f"|format(kpis.Pendente.atual)|replace('.', ',') }}</h2>
+            <p class="text-secondary">{{ kpis.Pendente.count }} Lançamento(s)</p>
+        </article>
+        <article class="stat-card is-approved">
+            <h5>Aprovado (Mês Atual)</h5>
+            <h2>R$ {{ "%.2f"|format(kpis.Aprovado.atual)|replace('.', ',') }}</h2>
+            <div class="kpi-comparison {% if kpis.Aprovado.comp >= 0 %}comp-up{% else %}comp-down{% endif %}">
+                <i data-lucide="{% if kpis.Aprovado.comp >= 0 %}arrow-up{% else %}arrow-down{% endif %}"></i>
+                <span>{{ kpis.Aprovado.comp }}% vs. Mês Anterior</span>
+            </div>
+        </article>
+        <article class="stat-card" style="border-left: 5px solid var(--cor-primaria);">
+            <h5>Pago (Mês Atual)</h5>
+            <h2>R$ {{ "%.2f"|format(kpis.Pago.atual)|replace('.', ',') }}</h2>
+            <div class="kpi-comparison {% if kpis.Pago.comp >= 0 %}comp-up{% else %}comp-down{% endif %}">
+                <i data-lucide="{% if kpis.Pago.comp >= 0 %}arrow-up{% else %}arrow-down{% endif %}"></i>
+                <span>{{ kpis.Pago.comp }}% vs. Mês Anterior</span>
+            </div>
+        </article>
+        <article class="stat-card is-rejected">
+            <h5>Reprovado (Mês Atual)</h5>
+            <h2>R$ {{ "%.2f"|format(kpis.Reprovado.atual)|replace('.', ',') }}</h2>
+            <p class="text-secondary">{{ kpis.Reprovado.count }} Lançamento(s)</p>
+        </article>
+    </div>
+
+    <div class="dashboard-grid" style="grid-template-columns: 2fr 1fr; margin-top: 2.5rem;">
+        
+        <div style="display: flex; flex-direction: column; gap: 2.5rem;">
+           <article class="data-list-card" style="margin-top: 2.5rem;">
+    <header class="card-header"><h3>Tendência de Gastos (Aprovado + Pago)</h3></header>
+    <div class="chart-container">
+        <canvas id="graficoTendencia"></canvas>
+    </div>
+</article>
+            <article class="data-list-card">
+                <header class="card-header"><h3>Distribuição Geográfica de Gastos</h3></header>
+                <div id="mapa-container" style="width: 100%; height: 400px;"></div>
+            </article>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 2.5rem;">
+             <article class="data-list-card">
+                <header class="card-header"><h3>Indicadores de Eficiência</h3></header>
+                <div class="stats-grid" style="grid-template-columns: 1fr; padding: 1.5rem; gap: 1.5rem;">
+                    <article class="stat-card">
+                        <h5>Custo Médio por Lançamento</h5>
+                        <h2>R$ {{ "%.2f"|format(indicadores.custo_medio)|replace('.', ',') }}</h2>
+                    </article>
+                    <article class="stat-card">
+                        <h5>Taxa de Aprovação</h5>
+                        <h2>{{ indicadores.taxa_aprovacao }}%</h2>
+                    </article>
+                </div>
+            </article>
+
+            <article class="data-list-card">
+                <header class="card-header"><h3>Top 5 Profissionais (Valor Pago)</h3></header>
+                <div class="table-container">
+                    <table>
+                        <tbody>
+                            {% for nome, valor in ranking %}
+                            <tr>
+                                <td>{{ nome }}</td>
+                                <td style="text-align: right; font-weight: 600;">R$ {{ "%.2f"|format(valor)|replace('.',',') }}</td>
+                            </tr>
+                            {% else %}
+                            <tr><td style="padding: 1rem;">Nenhum dado encontrado.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </div>
+    </div>
+<article class="data-list-card">
+    <header class="card-header">
+        <h3>Produção por Serviço (Mês Atual)</h3>
+    </header>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Serviço</th>
+                    <th class="text-right">Quantidade Total</th>
+                    <th class="text-right">Valor Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for nome_servico, qtd_total, valor_total in dados_producao_servico %}
+                <tr>
+                    <td>{{ nome_servico }}</td>
+                    <td class="text-right">{{ qtd_total|int }}</td>
+                    <td class="text-right" style="font-weight: 600;">R$ {{ "%.2f"|format(valor_total)|replace('.', ',') }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="3" style="text-align: center; padding: 1rem;">Nenhum serviço movimentado no período.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</article>
+
+<script src="https://code.highcharts.com/maps/highmaps.js"></script>
+<script src="https://code.highcharts.com/maps/modules/exporting.js"></script>
+<script src="https://code.highcharts.com/mapdata/countries/br/br-all.js"></script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    lucide.createIcons();
+
+    const ctxTendencia = document.getElementById('graficoTendencia');
+    if (ctxTendencia) {
+        new Chart(ctxTendencia, {
+            type: 'bar',
+            data: {
+                labels: {{ grafico_tendencia.labels|tojson }},
+                datasets: [{
+                    label: 'Valor Total',
+                    data: {{ grafico_tendencia.data|tojson }},
+                    backgroundColor: ['rgba(173, 181, 189, 0.6)', '#20847D', 'rgba(32, 132, 125, 0.4)'],
+                    borderColor: ['#adb5bd', '#20847D', '#20847D'],
+                    borderWidth: 1
+                }]
+            },
+            options: {
+    responsive: true,
+    maintainAspectRatio: false, // <--- ADICIONE ESTA LINHA MÁGICA
+    plugins: { /* ... */ },
+    scales: { /* ... */ }
+}
+        });
+    }
+// --- CÓDIGO PARA O NOVO GRÁFICO DE QUANTIDADE POR SERVIÇO ---
+    const ctxQtdServico = document.getElementById('graficoQtdServico');
+    if (ctxQtdServico) {
+        new Chart(ctxQtdServico, {
+            type: 'bar', // Gráfico de barras
+            data: {
+                labels: {{ grafico_qtd_servico.labels|tojson }},
+                datasets: [{
+                    label: 'Quantidade Total de Lançamentos',
+                    data: {{ grafico_qtd_servico.data|tojson }},
+                    backgroundColor: 'rgba(255, 193, 7, 0.7)', // Um amarelo para diferenciar
+                    borderColor: '#FFC107',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                indexAxis: 'y', // <-- Isto torna o gráfico HORIZONTAL
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                },
+                scales: {
+                    x: {
+                        beginAtZero: true
+                    }
+                }
+            }
+        });
+    }
+    // NOVO: Adicionado JavaScript para o Mapa de Calor
+    const dadosMapa = {{ dados_mapa_calor|tojson }};
+    Highcharts.mapChart('mapa-container', {
+        chart: { map: 'countries/br/br-all', backgroundColor: 'transparent' },
+        title: { text: '' },
+        mapNavigation: { enabled: true, buttonOptions: { verticalAlign: 'bottom' } },
+        colorAxis: {
+            min: 0,
+            minColor: '#E6F3F2',
+            maxColor: '#20847D'
+        },
+        series: [{
+            data: dadosMapa,
+            name: 'Valor Total',
+            states: { hover: { color: '#FFC107' } },
+            dataLabels: { enabled: true, format: '{point.properties.postal-code}', style: { color: '#555', textOutline: 'none' } },
+            tooltip: { pointFormat: '{point.name}: <b>R$ {point.value:,.2f}</b>' }
+        }]
+    });
+});
+
+</script>
+{% endblock %}

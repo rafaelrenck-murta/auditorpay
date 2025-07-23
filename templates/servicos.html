@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+
+{% block page_title %}
+    Gerenciar Serviços
+{% endblock %}
+
+{% block content %}
+    <section class="form-section">
+        <h2>Cadastrar Novo Serviço</h2>
+        <form action="{{ url_for('servicos_page') }}" method="POST">
+            <div class="form-group">
+                <label for="nome">Nome do Serviço:</label>
+                <input type="text" id="nome" name="nome" required placeholder="Ex: Auditoria de Contas - RAH">
+            </div>
+            <button type="submit" class="btn-principal">Salvar Serviço</button>
+        </form>
+    </section>
+
+    <section class="list-section">
+        <h2>Serviços Cadastrados</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Nome do Serviço</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for servico in servicos %}
+                <tr>
+                    <td>{{ servico.id }}</td>
+                    <td>{{ servico.nome }}</td>
+                    <td>
+                        <button class="btn-editar">Editar</button>
+                        <button class="btn-excluir">Excluir</button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+{% endblock %}

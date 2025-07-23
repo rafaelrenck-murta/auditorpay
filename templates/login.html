@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-br" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - AuditorPay</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="login-split-container">
+        <div class="login-split-left">
+            <div class="brand-panel">
+                <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo AuditorPay" class="login-logo-magnifico">
+                <h1>A Inteligência por Trás dos Seus Repasses.</h1>
+                <p>Plataforma de gestão e auditoria de pagamentos.</p>
+            </div>
+        </div>
+
+        <div class="login-split-right">
+            <form method="POST" action="{{ url_for('login_page') }}" class="login-form-magnifico">
+                <hgroup>
+                    <h2>Acesse sua Conta</h2>
+                    <p>Bem-vindo de volta! Por favor, insira suas credenciais.</p>
+                </hgroup>
+
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        {% for category, message in messages %}
+                            <div class="alert alert-{{ category }}">{{ message }}</div>
+                        {% endfor %}
+                    {% endif %}
+                {% endwith %}
+
+                <div class="form-group">
+                    <label for="username">Email ou Nome de Usuário</label>
+                    <input type="text" id="username" name="username" required>
+                </div>
+                <div class="form-group">
+                    <label for="password">Senha</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                
+                <footer class="form-footer">
+                    <button type="submit" class="btn-primary">
+                        <span>Entrar</span>
+                        <i data-lucide="arrow-right"></i>
+                    </button>
+                </footer>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+    </script>
+</body>
+</html>

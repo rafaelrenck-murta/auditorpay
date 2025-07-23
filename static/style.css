@@ -1,0 +1,1492 @@
+/* ====================================================== */
+/* --- DESIGN SYSTEM "AURA" (v1.0) --- */
+/* ====================================================== */
+
+/* 1. Paleta de Cores e Configurações Globais */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+    --cor-primaria: #20847D; /* O verde-azulado da sua logo */
+    --cor-primaria-sombra: rgba(32, 132, 125, 0.2); /* Sombra correspondente */
+
+    /* Nova Paleta de Tema Claro Inspirada na Logo */
+    --cor-fundo: #F4F7F6; /* Fundo cinza-azulado muito claro */
+    --cor-superficie: #FFFFFF; /* Cards e sidebar brancos */
+    --cor-borda: #DEE2E6; /* Bordas sutis */
+    --cor-texto-principal: #212529; /* O cinza escuro da palavra 'Auditor' */
+    --cor-texto-secundario: #5a6570; /* Um cinza um pouco mais claro */
+
+    /* Cores de feedback */
+    --cor-sucesso: #198754; /* Um verde mais padrão para sucesso */
+    --cor-sucesso-fundo: rgba(25, 135, 84, 0.1);
+
+    /* Ajustes finos de design */
+    --raio-borda: 8px; /* Bordas um pouco menos arredondadas, mais corporativo */
+    --transicao-padrao: all 0.2s ease-in-out;
+}
+
+body {
+    background-color: var(--cor-fundo);
+    color: var(--cor-texto-principal);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+/* Em static/style.css */
+
+/* Garante que o corpo da página ocupe toda a altura */
+/* 1. Prepara a página */
+html, body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Inter', sans-serif;
+    /* overflow: hidden;  <-- LINHA REMOVIDA OU COMENTADA */
+    background-color: var(--cor-fundo);
+    color: var(--cor-texto-principal);
+}
+
+/* ====================================================== */
+/* --- LAYOUT PRINCIPAL UNIFICADO (FLEXBOX) --- */
+/* ====================================================== */
+
+/* 1. O Contêiner da Aplicação (O Pai de Todos) */
+/* Define o contêiner como flex, fazendo a sidebar e o main-panel se alinharem horizontalmente. */
+.app-container {
+    display: flex;
+    min-height: 100vh; /* Garante que o app ocupe no mínimo toda a altura da tela */
+    background-color: var(--cor-fundo);
+}
+
+/* 2. A Barra Lateral (Sidebar) */
+/* Ela terá uma largura fixa e não irá encolher. */
+.sidebar {
+    width: 260px;
+    flex-shrink: 0; /* Impede que a sidebar diminua de tamanho */
+    background-color: var(--cor-superficie);
+    border-right: 1px solid var(--cor-borda);
+    
+    /* Organiza os itens internos da sidebar (logo, nav, footer) em uma coluna */
+    display: flex;
+    flex-direction: column; 
+}
+
+/* A área de navegação dentro da sidebar, que será rolável se houver muitos links */
+.sidebar-nav {
+    flex-grow: 1; /* Faz esta área crescer para ocupar o espaço disponível */
+    overflow-y: auto; /* Adiciona uma barra de rolagem APENAS AQUI se necessário */
+}
+
+/* 3. O Painel Principal (Onde fica o header e o conteúdo) */
+/* Este é o 'irmão' da sidebar. Ele irá crescer e ocupar todo o resto do espaço. */
+.main-panel {
+    flex: 1; /* A propriedade 'flex: 1' faz o elemento esticar e ocupar o espaço restante */
+    display: flex;
+    flex-direction: column; /* Organiza o header e o main-content um sobre o outro */
+    min-width: 0; /* Boa prática para evitar que elementos flex causem overflow na página */
+}
+
+/* 4. O Header Superior (dentro do main-panel) */
+/* O seu HTML já chama este elemento de 'top-header' ou 'main-header'. 
+   Vamos garantir que ele não encolha. */
+.top-header {
+    /* 1. Ativa o Flexbox para o cabeçalho */
+    display: flex;
+
+    /* 2. Alinha os itens na horizontal. 'flex-end' empurra para a direita. */
+    justify-content: flex-end; 
+
+    /* 3. Alinha os itens na vertical (centraliza o sino na altura do header) */
+    align-items: center;
+
+    /* 4. Estilos visuais para o cabeçalho */
+    height: 65px; /* Define uma altura fixa */
+    padding: 0 2rem; /* Adiciona um respiro nas laterais */
+    background-color: var(--cor-superficie); /* Cor de fundo do seu tema */
+    border-bottom: 1px solid var(--cor-borda); /* Linha divisória inferior */
+    flex-shrink: 0; /* Garante que o header não encolha */
+}
+
+
+/* 5. A Área de Conteúdo Principal (onde a mágica acontece) */
+/* Esta área vai ocupar o espaço restante dentro do main-panel e terá sua própria rolagem. */
+.main-content {
+    flex: 1; /* Faz o conteúdo crescer para preencher o main-panel */
+    overflow-y: auto; /* Adiciona rolagem APENAS AQUI para o conteúdo da página */
+    padding: 2rem 3rem; /* Seu padding original, que está perfeito */
+}
+
+/* A área de navegação dentro da sidebar, que será rolável */
+.sidebar-nav {
+    flex-grow: 1;
+    overflow-y: auto; /* Adiciona rolagem SÓ aqui quando necessário */
+}
+
+/* 4. Define a Área de Conteúdo Principal */
+
+/* 2. Layout Principal e Cabeçalho da Página */
+/* (A estrutura da sidebar não está no HTML fornecido, então omiti essa parte.
+   Se a tiveres, posso ajudar a estilizá-la para combinar) */
+
+
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2.5rem;
+}
+
+.page-header h1 {
+    font-size: 2.5rem;
+    font-weight: 700;
+    margin: 0;
+}
+
+/* 3. Controles (Filtros e Botões) */
+.header-controls {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+/* Estilizando o 'details' para parecer um botão de filtro */
+details[role="list"] {
+    position: relative;
+}
+
+details summary {
+    background-color: var(--cor-superficie);
+    color: var(--cor-texto-principal);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-borda);
+    padding: 0.6rem 1rem;
+    cursor: pointer;
+    transition: var(--transicao-padrao);
+    list-style: none; /* Remove o marcador padrão */
+}
+details summary:hover {
+    border-color: var(--cor-primaria);
+}
+
+/* Caixa de filtros */
+details ul[role="listbox"] {
+    position: absolute;
+    top: 110%;
+    right: 0;
+    z-index: 10;
+    background-color: var(--cor-superficie);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-borda);
+    padding: 1rem;
+    width: 300px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+details input, details select {
+    width: 100%;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    color: var(--cor-texto-principal);
+}
+
+/* Botões */
+button, .button, a[role="button"] {
+    font-weight: 600;
+    border-radius: var(--raio-borda);
+    padding: 0.6rem 1.2rem;
+    border: none;
+    cursor: pointer;
+    transition: var(--transicao-padrao);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.btn-primary, button[type="submit"] {
+    background-color: var(--cor-primaria);
+    color: white;
+}
+.btn-primary:hover, button[type="submit"]:hover {
+    transform: scale(1.05);
+    box-shadow: 0 4px 15px var(--cor-primaria-sombra);
+}
+
+a.secondary, a.outline {
+    background-color: transparent;
+    color: var(--cor-texto-secundario);
+    border: 1px solid var(--cor-borda);
+}
+a.secondary:hover, a.outline:hover {
+    border-color: var(--cor-texto-principal);
+    color: var(--cor-texto-principal);
+}
+
+
+/* 4. A Nova Grade de Cards de Usuário */
+.user-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+    gap: 2rem;
+}
+
+.user-card {
+    background-color: var(--cor-superficie);
+    border-radius: var(--raio-borda);
+    padding: 1.75rem;
+    transition: var(--transicao-padrao);
+    border: 1px solid transparent;
+    display: flex;
+    flex-direction: column;
+}
+
+.user-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.3), 0 0 20px var(--cor-primaria-sombra);
+    border-color: var(--cor-primaria-sombra);
+}
+
+.card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 1.25rem;
+}
+
+.user-info h3 {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 600;
+}
+
+.user-info .user-role {
+    margin: 0.25rem 0 0 0;
+    color: var(--cor-texto-secundario);
+    font-size: 0.9em;
+}
+
+.user-status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.8em;
+    font-weight: 600;
+    padding: 0.3rem 0.75rem;
+    border-radius: 20px;
+}
+
+.user-status.ativo {
+    background-color: var(--cor-sucesso-fundo);
+    color: var(--cor-sucesso);
+}
+.user-status.inativo {
+    background-color: rgba(136, 136, 136, 0.1);
+    color: var(--cor-texto-secundario);
+}
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: currentColor;
+}
+
+.card-body {
+    font-size: 0.9em;
+    color: var(--cor-texto-secundario);
+    border-top: 1px solid var(--cor-borda);
+    padding-top: 1.25rem;
+    flex-grow: 1; /* Faz o corpo do card crescer */
+}
+.card-body strong {
+    color: var(--cor-texto-principal);
+}
+
+.card-footer {
+    margin-top: 1.5rem;
+    text-align: right;
+}
+
+.card-footer a {
+    color: var(--cor-texto-principal);
+    border: 1px solid var(--cor-borda);
+}
+
+.card-footer a:hover {
+    background-color: var(--cor-primaria);
+    border-color: var(--cor-primaria);
+    color: white;
+}
+
+
+/* 5. Estilos do Modal */
+.modal-overlay {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(5px);
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-content {
+    width: 90%;
+    max-width: 800px;
+    max-height: 90vh;
+    background-color: var(--cor-superficie);
+    border-radius: var(--raio-borda);
+    border: 1px solid var(--cor-borda);
+    box-shadow: 0 10px 50px rgba(0,0,0,0.5);
+}
+
+.modal-content header {
+    padding: 1.5rem 2rem;
+    border-bottom: 1px solid var(--cor-borda);
+    position: relative;
+}
+
+.modal-content form {
+    padding: 2rem;
+}
+
+.modal-close {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    right: 2rem;
+    color: var(--cor-texto-secundario);
+    font-size: 1.5rem;
+    cursor: pointer;
+    background: none;
+    border: none;
+}
+.modal-close:hover {
+    color: var(--cor-texto-principal);
+}
+/* Garante que estas regras estão no teu style.css */
+
+/* 2. Estilos da Sidebar (Menu Lateral) */
+
+.sidebar-top h3 {
+    color: var(--cor-texto-principal);
+    text-align: center;
+    margin-bottom: 2.5rem;
+    font-size: 1.5rem;
+    font-weight: 600;
+}
+
+.sidebar-nav a.nav-item {
+    display: flex;
+    align-items: center;
+    color: var(--cor-texto-secundario);
+    text-decoration: none;
+    padding: 0.9rem 1rem;
+    border-radius: var(--raio-borda);
+    margin-bottom: 0.5rem;
+    transition: var(--transicao-padrao);
+}
+
+.sidebar-nav .nav-item:hover, .sidebar-nav .nav-item.active {
+    background-color: var(--cor-primaria);
+    color: white;
+}
+
+.sidebar-nav .nav-item h4 {
+    margin-left: 1rem;
+    font-weight: 500;
+    font-size: 0.95em;
+}
+
+.sidebar-heading {
+    color: var(--cor-texto-secundario);
+    text-transform: uppercase;
+    font-size: 0.75em;
+    font-weight: 600;
+    padding: 0 1rem;
+    margin-top: 1.5rem;
+    margin-bottom: 0.75rem;
+}
+
+/* 3. Layout Principal */
+/* ====================================================== */
+/* --- ESTILOS DA DASHBOARD --- */
+/* ====================================================== */
+
+/* Grelha para os cards de estatísticas */
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2.5rem;
+}
+
+/* Card individual de estatística */
+.stat-card {
+    background-color: var(--cor-superficie);
+    padding: 1.5rem;
+    border-radius: var(--raio-borda);
+    border: 1px solid var(--cor-borda);
+    position: relative;
+    overflow: hidden;
+    transition: var(--transicao-padrao);
+}
+
+.stat-card:hover {
+    transform: translateY(-5px);
+    border-color: var(--cor-primaria);
+}
+
+.stat-card h5 {
+    color: var(--cor-texto-secundario);
+    font-size: 0.9em;
+    font-weight: 500;
+    margin: 0 0 0.5rem 0;
+    text-transform: uppercase;
+}
+
+.stat-card h2 {
+    color: var(--cor-texto-principal);
+    font-size: 2.25rem;
+    font-weight: 700;
+    margin: 0;
+}
+
+.stat-card .card-icon {
+    position: absolute;
+    right: 1.5rem;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 3rem;
+    color: var(--cor-borda);
+    transition: var(--transicao-padrao);
+}
+
+.stat-card:hover .card-icon {
+    color: var(--cor-primaria-sombra);
+    transform: translateY(-50%) scale(1.1);
+}
+
+
+/* Card e Tabela de Atividade Recente */
+.recent-activity-card {
+    background-color: var(--cor-superficie);
+    padding: 0; /* O padding será interno */
+    border-radius: var(--raio-borda);
+    border: 1px solid var(--cor-borda);
+}
+
+.recent-activity-card .card-header {
+    padding: 1.5rem;
+    border-bottom: 1px solid var(--cor-borda);
+}
+
+.recent-activity-card .card-header h3 {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 600;
+}
+
+.table-container {
+    overflow-x: auto; /* Para responsividade em tabelas */
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+table th, table td {
+    padding: 1rem 1.5rem;
+    text-align: left;
+    white-space: nowrap; /* Evita que o texto quebre linha */
+}
+
+table thead {
+    background-color: rgba(0,0,0,0.2); /* Um fundo sutil para o cabeçalho */
+}
+
+table th {
+    font-size: 0.8em;
+    font-weight: 600;
+    color: var(--cor-texto-secundario);
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--cor-borda);
+}
+
+table tbody tr {
+    transition: background-color 0.2s ease-in-out;
+}
+
+table tbody tr:not(:last-child) {
+    border-bottom: 1px solid var(--cor-borda);
+}
+
+table tbody tr:hover {
+    background-color: rgba(110, 65, 226, 0.1); /* Sombra da cor primária */
+}
+/* ====================================================== */
+/* --- SELETOR DE TEMA (LIGHT/DARK MODE) --- */
+/* ====================================================== */
+
+/* Transição suave entre temas */
+body, .sidebar, .stat-card, .recent-activity-card, input, select, details summary {
+    transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+}
+
+/* Define as variáveis de cor para o TEMA CLARO */
+body[data-theme="light"] {
+    --cor-fundo: #f0f2f5; /* Um cinza muito claro para o fundo */
+    --cor-superficie: #ffffff; /* Branco para os cards */
+    --cor-primaria: #0d6efd; /* Um azul mais tradicional para o tema claro */
+    --cor-primaria-sombra: rgba(13, 110, 253, 0.2);
+    --cor-borda: #dee2e6;
+    --cor-texto-principal: #212529; /* Preto suave */
+    --cor-texto-secundario: #6c757d;
+    --cor-sucesso-fundo: #e7f5ee;
+}
+
+/* Estilo do botão de troca de tema */
+.sidebar-footer {
+    margin-top: auto; /* Empurra o botão para o fundo */
+    padding-top: 1rem;
+    border-top: 1px solid var(--cor-borda);
+}
+
+.theme-toggle-btn {
+    width: 100%;
+    background: none;
+    border: none;
+    color: var(--cor-texto-secundario);
+    padding: 0.75rem 1rem;
+    border-radius: var(--raio-borda);
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.95em;
+    font-weight: 500;
+}
+
+.theme-toggle-btn:hover {
+    background-color: var(--cor-fundo);
+    color: var(--cor-texto-principal);
+}
+
+.theme-toggle-btn .toggle-text {
+    margin-left: 1rem;
+}
+/* ====================================================== */
+/* --- ESTILOS DA LISTA DE USUÁRIOS --- */
+/* ====================================================== */
+
+/* Usa o mesmo estilo de card da dashboard para o container da lista */
+.user-list-card,
+.data-list-card {
+    background-color: var(--cor-superficie);
+    padding: 0;
+    border-radius: var(--raio-borda);
+    border: 1px solid var(--cor-borda);
+}
+.btn-danger {
+    background-color: transparent;
+    border: 1px solid #dc3545; /* Cor vermelha de perigo */
+    color: #dc3545;
+}
+.btn-danger:hover {
+    background-color: #dc3545;
+    color: white;
+}
+/* Célula com informações do usuário (nome/cpf, email/username) */
+.user-cell-info {
+    display: flex;
+    flex-direction: column;
+}
+
+.user-cell-info .user-name {
+    font-weight: 600;
+    color: var(--cor-texto-principal);
+}
+
+.user-cell-info .user-cpf,
+.user-cell-info .user-username {
+    font-size: 0.85em;
+    color: var(--cor-texto-secundario);
+}
+
+/* Célula das ações */
+.actions-cell {
+    text-align: right;
+}
+
+/* Estilo para um botão pequeno, para caber bem na tabela */
+.btn-sm {
+    padding: 0.4rem 0.8rem;
+    font-size: 0.8em;
+    font-weight: 500;
+}
+/* ====================================================== */
+/* --- ESTILOS DO FORMULÁRIO NO MODAL --- */
+/* ====================================================== */
+
+/* Grelha para organizar os campos do formulário */
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    /* Mantemos 1.5rem na vertical e aumentamos para um valor maior na horizontal */
+    gap: 1.5rem 2.5rem; 
+}
+
+/* Grupo de formulário (label + input) */
+.form-group {
+    /* O espaçamento agora é 100% controlado pelo 'gap' da grelha,
+       então não precisamos mais desta margem. */
+}
+
+/* Estilos para inputs e selects dentro do modal */
+.modal-form label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+    font-size: 0.9em;
+}
+
+.modal-form input,
+.modal-form select {
+    width: 100%;
+    padding: 0.75rem;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px; /* Bordas um pouco menos arredondadas que o padrão */
+    color: var(--cor-texto-principal);
+    font-size: 1em;
+}
+
+.modal-form input:focus,
+.modal-form select:focus {
+    outline: none;
+    border-color: var(--cor-primaria);
+    box-shadow: 0 0 0 2px var(--cor-primaria-sombra);
+}
+
+/* Rodapé do formulário com o botão de salvar */
+.form-footer {
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--cor-borda);
+    text-align: right;
+}
+/* ====================================================== */
+/* --- ESTILOS DO PAINEL DE FILTROS --- */
+/* ====================================================== */
+
+/* O 'dropdown' que contém os filtros */
+details ul[role="listbox"] {
+    position: absolute;
+    top: 110%;
+    right: 0;
+    z-index: 10;
+    background-color: var(--cor-superficie);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-borda);
+    padding: 1.5rem; /* Mais espaço interno */
+    width: 320px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem; /* Mais espaço vertical entre os itens */
+    list-style: none; /* Remove os pontos pretos */
+}
+
+/* Remove a margem padrão dos <li> para o gap funcionar melhor */
+details ul[role="listbox"] li {
+    margin-bottom: 0;
+}
+
+/* Labels dos campos de filtro */
+details ul[role="listbox"] label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+    font-size: 0.9em;
+}
+
+/* Ações de filtro (botões) */
+.filter-actions {
+    display: flex;
+    gap: 0.75rem; /* Espaço entre os botões */
+    align-items: center;
+    border-top: 1px solid var(--cor-borda);
+    padding-top: 1.25rem;
+    margin-top: 0.5rem;
+}
+
+/* Faz o botão 'Aplicar' ocupar o espaço restante */
+.filter-actions button[type="submit"] {
+    flex-grow: 1;
+}
+/* ====================================================== */
+/* --- PÁGINA DE GERENCIAR CONTRATOS --- */
+/* ====================================================== */
+
+.page-header p.text-secondary {
+    margin: 0;
+    color: var(--cor-texto-secundario);
+}
+
+.contracts-section {
+    margin-top: 2.5rem;
+}
+
+.contracts-section h3 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+
+/* Card que agrupa a tabela de cada operadora */
+.contract-group-card {
+    background-color: var(--cor-superficie);
+    border-radius: var(--raio-borda);
+    border: 1px solid var(--cor-borda);
+    margin-top: 2rem;
+    overflow: hidden; /* Garante que o raio da borda seja aplicado à tabela */
+}
+
+.contract-group-card .card-header {
+    padding: 1rem 1.5rem;
+    background-color: rgba(0,0,0,0.1); /* Um pouco mais escuro que a superfície */
+}
+
+body.light-mode .contract-group-card .card-header {
+     background-color: rgba(0,0,0,0.03); /* Equivalente para o tema claro */
+}
+
+.contract-group-card .card-header h4 {
+    margin: 0;
+    font-size: 1.1em;
+    font-weight: 600;
+}
+
+
+/* Hack para fazer a tag <form> se comportar como uma linha de tabela <tr> */
+form.contract-row-form {
+    display: table-row;
+}
+
+/* Estilo do input de valor dentro da tabela */
+.valor-input {
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-principal);
+    font-size: 1em;
+}
+
+.valor-input:focus {
+    outline: none;
+    border-color: var(--cor-primaria);
+    box-shadow: 0 0 0 2px var(--cor-primaria-sombra);
+}
+.form-card {
+    background-color: var(--cor-superficie);
+    padding: 2.5rem;
+    border-radius: var(--raio-borda);
+    border: 1px solid var(--cor-borda);
+    margin-top: 1.5rem;
+}
+* Estilos para inputs e selects dentro de um formulário */
+.form-card label, .modal-form label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+    font-size: 0.9em;
+}
+
+.form-card input, .form-card select,
+.modal-form input, .modal-form select {
+    width: 100%;
+    padding: 0.75rem;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-principal);
+    font-size: 1em;
+}
+
+.form-card input:focus, .form-card select:focus,
+.modal-form input:focus, .modal-form select:focus {
+    outline: none;
+    border-color: var(--cor-primaria);
+    box-shadow: 0 0 0 2px var(--cor-primaria-sombra);
+}
+
+/* Rodapé do formulário com o botão de salvar */
+.form-footer {
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--cor-borda);
+    display: flex;
+    justify-content: flex-end; /* Alinha os botões à direita */
+    gap: 1rem; /* Espaço entre os botões */
+}
+.checkbox-group {
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    padding: 1rem;
+    max-height: 150px;
+    overflow-y: auto;
+}
+.checkbox-item {
+    display: flex;
+    align-items: center;
+    margin-bottom: 0.75rem;
+}
+.checkbox-item:last-child {
+    margin-bottom: 0;
+}
+.checkbox-item input[type="checkbox"] {
+    width: auto;
+    margin-right: 0.75rem;
+}
+/* Alertas para mensagens flash */
+.alert {
+    padding: 1rem 1.5rem;
+    margin-bottom: 1.5rem;
+    border-radius: var(--raio-borda);
+    border: 1px solid transparent;
+    font-weight: 500;
+}
+.alert-success {
+    background-color: var(--cor-sucesso-fundo);
+    color: var(--cor-sucesso);
+    border-color: var(--cor-sucesso);
+}
+.alert-danger {
+    background-color: rgba(220, 53, 69, 0.1);
+    color: #dc3545;
+    border-color: #dc3545;
+}
+.alert-warning {
+    background-color: rgba(255, 193, 7, 0.1);
+    color: #ffc107;
+    border-color: #ffc107;
+}
+/* ====================================================== */
+/* --- ESTILOS DO MENU LATERAL RECOLHÍVEL --- */
+/* ====================================================== */
+
+/* Container do submenu */
+.sidebar-submenu summary.nav-item {
+    cursor: pointer;
+    position: relative; /* Para posicionar o ícone de seta */
+}
+
+/* Remove o marcador de triângulo padrão do <details> */
+.sidebar-submenu summary {
+    list-style: none; /* Para a maioria dos navegadores */
+}
+.sidebar-submenu summary::-webkit-details-marker {
+    display: none; /* Para o Chrome/Safari */
+}
+
+/* Ícone de seta (chevron) */
+.chevron-icon {
+    margin-left: auto; /* Empurra a seta para a direita */
+    transition: transform 0.2s ease-in-out;
+}
+
+/* Gira a seta quando o menu está aberto */
+.sidebar-submenu[open] > summary .chevron-icon {
+    transform: rotate(90deg);
+}
+
+/* Estilo para os itens dentro do submenu */
+.submenu-items {
+    padding-left: 1.5rem; /* Indentação para os sub-itens */
+    margin-top: 0.5rem;
+}
+
+.submenu-items .sub-item {
+    padding: 0.6rem 1rem;
+    font-size: 0.9em;
+}
+
+/* Mantém o estado ativo do link do submenu e do menu principal */
+.sidebar-submenu[open] > summary.nav-item,
+.submenu-items .nav-item.active {
+    background-color: var(--cor-primaria);
+    color: white;
+}
+/* Estilos para o Status do Lançamento Financeiro */
+.status-badge {
+    padding: 0.25rem 0.6rem;
+    border-radius: 20px;
+    font-size: 0.8em;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.status-badge.status-pendente {
+    background-color: rgba(255, 193, 7, 0.15);
+    color: #ffc107;
+}
+
+.status-badge.status-aprovado {
+    background-color: var(--cor-sucesso-fundo);
+    color: var(--cor-sucesso);
+}
+
+.status-badge.status-rejeitado {
+    background-color: rgba(220, 53, 69, 0.1);
+    color: #dc3545;
+}
+
+.btn-success {
+    background-color: transparent;
+    border: 1px solid var(--cor-sucesso);
+    color: var(--cor-sucesso);
+}
+.btn-success:hover {
+    background-color: var(--cor-sucesso);
+    color: white;
+}
+/* Variações de cor para os cards de estatísticas */
+.stat-card.is-pending {
+    border-left: 5px solid #ffc107; /* Amarelo */
+}
+.stat-card.is-pending .card-icon {
+    color: #ffc107;
+}
+
+.stat-card.is-approved {
+    border-left: 5px solid var(--cor-sucesso); /* Verde */
+}
+.stat-card.is-approved .card-icon {
+    color: var(--cor-sucesso);
+}
+
+.stat-card.is-rejected {
+    border-left: 5px solid #dc3545; /* Vermelho */
+}
+.stat-card.is-rejected .card-icon {
+    color: #dc3545;
+}
+
+/* Pequeno ajuste no parágrafo dentro do card */
+.stat-card p {
+    margin-top: 0.5rem;
+    font-size: 0.9em;
+}
+/* Estilo para a logo na sidebar */
+.sidebar-logo {
+    display: block;
+    max-width: 180px; /* Ajuste a largura máxima conforme necessário */
+    height: auto;
+    margin: 0 auto 2rem auto; /* Centraliza a logo e dá uma margem inferior */
+}
+.status-badge.status-pago {
+    background-color: rgba(13, 110, 253, 0.15); /* Sombra do azul primário */
+    color: var(--cor-primaria);
+}
+.tab-nav { display: flex; border-bottom: 1px solid #e0e0e0; margin-bottom: 1.5rem; }
+.tab-link { background: none; border: none; padding: 10px 16px; cursor: pointer; font-size: 1em; color: #6c757d; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab-link.active { color: #007bff; border-bottom-color: #007bff; font-weight: 500; }
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+.permissions-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.75rem; }
+/* Em static/style.css */
+
+/* Estilos para as mensagens de alerta (Flash) */
+.flash-container {
+    position: fixed;
+    top: 1.5rem;
+    right: 1.5rem;
+    z-index: 1000;
+    width: 350px;
+}
+.alert {
+    padding: 1rem 1.5rem;
+    margin-bottom: 1rem;
+    border-radius: 8px;
+    color: #fff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    animation: fadeIn 0.3s ease-out;
+}
+.alert.alert-success { background-color: #28a745; }
+.alert.alert-danger  { background-color: #dc3545; }
+.alert.alert-warning { background-color: #ffc107; color: #212529; }
+.alert.alert-info    { background-color: #17a2b8; }
+
+.close-alert {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+    margin-left: 1rem;
+    opacity: 0.8;
+}
+.close-alert:hover { opacity: 1; }
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateX(20px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+/* ESTILOS PARA A SEÇÃO DO USUÁRIO NO RODAPÉ DA SIDEBAR (O MAIS IMPORTANTE) */
+.user-profile-section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem;
+    margin-bottom: 0.5rem;
+    border-top: 1px solid var(--cor-borda); /* Ajuste a cor conforme seu tema */
+}
+.user-info {
+    display: flex;
+    flex-direction: column;
+}
+.user-name {
+    font-weight: 600;
+    font-size: 0.9em;
+    color: var(--cor-texto-secundario); /* Garante que o texto seja visível no tema escuro */
+}
+.user-role {
+    font-size: 0.8em;
+    color: #adb5bd; /* Cor para texto secundário */
+}
+.logout-btn {
+    color: var(--cor-texto-principal); /* Cor do ícone */
+    padding: 0.5rem;
+    border-radius: 50%;
+    background: transparent;
+    transition: background-color 0.2s;
+    display: flex; /* Para centralizar o ícone */
+    align-items: center;
+    justify-content: center;
+}
+.logout-btn:hover {
+    background-color: var(--cor-primaria-sombra); /* Efeito de hover */
+}
+/* ======================================================= */
+/* ===== CORREÇÃO FINAL E DEFINITIVA DE LAYOUT ===== */
+/* ======================================================= */
+
+/* Garante que o container principal seja flexbox */
+
+/* A MUDANÇA MAIS IMPORTANTE: remove o 'position: fixed' */
+
+/* Garante que o conteúdo principal não tenha margens estranhas */
+
+/* ========================================== */
+/* === ESTILO DEFINITIVO E REFINADO - LOGIN === */
+/* ========================================== */
+
+/* --- Layout Principal (Split Screen) --- */
+.login-split-container {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
+}
+
+.login-split-left {
+    background-image: linear-gradient(rgba(32, 132, 125, 0.7), rgba(10, 25, 40, 0.8)), url('../img/login-bg.jpg');
+    background-size: cover;
+    background-position: center;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    padding: 3rem;
+    box-sizing: border-box;
+}
+
+.brand-panel {
+    text-align: center;
+    max-width: 400px;
+}
+
+.login-logo-magnifico {
+    max-width: 200px;
+    margin-bottom: 2rem;
+}
+
+.brand-panel h1 {
+    font-size: 2.5rem;
+    font-weight: 700;
+    line-height: 1.2;
+    margin-bottom: 1rem;
+}
+
+.brand-panel p {
+    font-size: 1.1rem;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+/* --- Painel do Formulário (Direita) com Polimento --- */
+.login-split-right {
+    background-color: var(--cor-superficie);
+    display: grid;
+    place-items: center;
+    padding: 3rem;
+    box-sizing: border-box;
+}
+
+.login-form-magnifico {
+    width: 100%;
+    max-width: 400px;
+}
+
+/* Tipografia e Espaçamento Refinados */
+.login-form-magnifico hgroup {
+    text-align: left; /* Alinhamento mais formal */
+    margin-bottom: 3rem; /* Mais espaço antes do formulário */
+}
+
+.login-form-magnifico h2 {
+    font-size: 2.25rem; /* Título maior e mais impactante */
+    font-weight: 700;
+    color: var(--cor-texto-principal);
+    margin: 0;
+}
+
+.login-form-magnifico p {
+    font-size: 1rem;
+    color: var(--cor-texto-secundario);
+    margin-top: 0.5rem;
+}
+
+/* Campos do Formulário Refinados */
+.login-form-magnifico .form-group {
+    margin-bottom: 1.5rem;
+}
+
+.login-form-magnifico label {
+    display: block;
+    margin-bottom: 0.6rem;
+    font-weight: 500;
+    font-size: 0.9em;
+    color: var(--cor-texto-secundario);
+}
+
+.login-form-magnifico input[type="text"],
+.login-form-magnifico input[type="password"] {
+    width: 100%;
+    padding: 0.85rem 1rem;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-principal);
+    font-size: 1em;
+    box-sizing: border-box;
+    transition: var(--transicao-padrao);
+}
+
+.login-form-magnifico input:focus {
+    outline: none;
+    border-color: var(--cor-primaria);
+    box-shadow: 0 0 0 3px var(--cor-primaria-sombra);
+}
+
+/* Botão e Rodapé do Formulário Refinados */
+.login-form-magnifico .form-footer {
+    margin-top: 2.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--cor-borda); /* Divisor sutil */
+    text-align: right; /* Alinha o botão à direita */
+}
+
+.login-form-magnifico .btn-primary {
+    width: auto; /* Botão não ocupa a largura toda */
+    padding: 0.8rem 2.5rem; /* Botão mais largo para mais destaque */
+    font-size: 1rem;
+}
+
+.login-form-magnifico .btn-primary:active {
+    transform: scale(0.98); /* Efeito de clique */
+}
+
+/* --- Responsividade (sem alterações) --- */
+@media (max-width: 900px) {
+    .login-split-container { grid-template-columns: 1fr; }
+    .login-split-left { min-height: 300px; order: 1; }
+    .login-split-right { order: 2; align-content: flex-start; padding-top: 3rem; }
+}
+/* TEMA ESCURO REATIVADO */
+body[data-theme="dark"] {
+    --cor-fundo: #121212;
+    --cor-superficie: #1E1E1E;
+    --cor-borda: #2c2c2c;
+    --cor-texto-principal: #EAEAEA;
+    --cor-texto-secundario: #888888;
+}
+.filter-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1.5rem;
+    padding: 1.5rem 2.5rem;
+    border-bottom: 1px solid var(--cor-borda);
+}
+
+.filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    /* A linha abaixo é a correção chave para impedir que os grupos estiquem */
+    flex: 0 1 auto;
+}
+
+.filter-group label {
+    font-size: 0.85em;
+    font-weight: 500;
+    color: var(--cor-texto-secundario);
+    margin-left: 0.25rem;
+}
+
+/* === INÍCIO DA CORREÇÃO DE APARÊNCIA === */
+/* Estilo para os INPUTS e SELECTS dentro do filtro, usando suas variáveis de tema */
+.filter-form input[type="date"],
+.filter-form select {
+    padding: 0.75rem;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-principal);
+    font-size: 0.9em;
+    font-family: inherit; /* Garante que a fonte seja a mesma do resto do site */
+    min-width: 180px; /* Largura mínima para os campos */
+}
+
+/* Efeito de foco para combinar com o resto do sistema */
+.filter-form input[type="date"]:focus,
+.filter-form select:focus {
+    outline: none;
+    border-color: var(--cor-primaria);
+    box-shadow: 0 0 0 2px var(--cor-primaria-sombra);
+}
+/* === FIM DA CORREÇÃO DE APARÊNCIA === */
+
+.filter-group .date-inputs {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.filter-form .filter-actions {
+    display: flex;
+    gap: 0.75rem;
+    margin-left: auto; /* Empurra os botões para a direita */
+}
+.kpi-comparison {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.9em;
+    font-weight: 600;
+    margin-top: 0.5rem;
+}
+
+.kpi-comparison.comp-up {
+    color: var(--cor-sucesso);
+}
+
+.kpi-comparison.comp-down {
+    color: #dc3545; /* Vermelho */
+}
+
+.kpi-comparison svg {
+    width: 16px;
+    height: 16px;
+}
+.chart-container {
+    position: relative;
+    height: 350px; /* <-- ALTURA MÁXIMA. Você pode ajustar este valor! (ex: 300px, 400px) */
+    padding: 1.5rem;
+}
+/* Em static/style.css */
+.main-header { display: flex; justify-content: flex-end; padding: 0 2.5rem; height: 60px; align-items: center; border-bottom: 1px solid var(--cor-borda); background: var(--cor-superficie); }
+.notification-wrapper { position: relative; }
+.notification-bell { background: none; border: none; color: var(--cor-texto-secundario); cursor: pointer; position: relative; padding: 0.5rem; }
+.notification-bell:hover { color: var(--cor-texto-principal); }
+.notification-badge { position: absolute; top: 0; right: 0; background-color: #dc3545; color: white; border-radius: 50%; width: 18px; height: 18px; font-size: 0.7em; font-weight: 600; display: grid; place-items: center; }
+.notification-dropdown { display: none; position: absolute; top: 120%; right: 0; width: 380px; background-color: var(--cor-superficie); border: 1px solid var(--cor-borda); border-radius: var(--raio-borda); box-shadow: 0 8px 30px rgba(0,0,0,0.2); z-index: 100; }
+.notification-dropdown.show { display: block; }
+.dropdown-header { padding: 1rem; border-bottom: 1px solid var(--cor-borda); display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.notification-list { list-style: none; margin: 0; padding: 0; max-height: 400px; overflow-y: auto; }
+.notification-list li a { display: block; padding: 1rem; text-decoration: none; color: var(--cor-texto-secundario); }
+.notification-list li a:hover { background-color: var(--cor-fundo); }
+.notification-list li:not(:last-child) { border-bottom: 1px solid var(--cor-borda); }
+.notification-list p { margin: 0 0 0.25rem 0; color: var(--cor-texto-principal); font-size: 0.9em; }
+.notification-list small { font-size: 0.75em; }
+.no-notifications { padding: 2rem; text-align: center; color: var(--cor-texto-secundario); }
+/* Em static/style.css */
+
+.pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.5rem;
+    list-style: none;
+    padding: 0;
+}
+.page-item {
+    display: inline-block;
+    padding: 0.5rem 0.9rem;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-secundario);
+    text-decoration: none;
+    transition: var(--transicao-padrao);
+    font-weight: 500;
+    font-size: 0.9em;
+}
+.page-item:hover {
+    border-color: var(--cor-primaria);
+    color: var(--cor-primaria);
+}
+.page-item.active {
+    background-color: var(--cor-primaria);
+    border-color: var(--cor-primaria);
+    color: #fff;
+}
+.page-item.disabled {
+    color: var(--cor-texto-secundario);
+    opacity: 0.5;
+    pointer-events: none;
+}
+.chat-bubble {
+    position: fixed;
+    bottom: 2rem;
+    right: 2rem;
+    width: 60px;
+    height: 60px;
+    background-color: var(--cor-primaria);
+    color: white;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+    transition: transform 0.2s ease-in-out;
+    z-index: 1000;
+}
+.chat-bubble:hover { transform: scale(1.1); }
+
+.chat-window {
+    position: fixed;
+    bottom: 100px;
+    right: 2rem;
+    width: 400px;
+    max-width: 90vw;
+    height: 60vh;
+    background-color: var(--cor-superficie);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-borda);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 1001;
+    /* Começa escondido */
+    transform: translateY(20px);
+    opacity: 0;
+    visibility: hidden;
+    transition: all 0.3s ease;
+}
+.chat-window.show {
+    transform: translateY(0);
+    opacity: 1;
+    visibility: visible;
+}
+
+.chat-header { display: flex; justify-content: space-between; align-items: center; padding: 1rem; border-bottom: 1px solid var(--cor-borda); }
+.chat-header h3 { margin: 0; font-size: 1.1em; }
+.chat-header button { background: none; border: none; font-size: 1.5rem; color: var(--cor-texto-secundario); cursor: pointer; }
+
+.chat-messages { flex-grow: 1; padding: 1rem; overflow-y: auto; }
+.message-bubble { max-width: 80%; padding: 0.75rem 1rem; border-radius: 18px; margin-bottom: 1rem; }
+.message-bubble p { margin: 0; }
+.ai-bubble { background-color: var(--cor-fundo); border-top-left-radius: 4px; }
+.user-bubble { background-color: var(--cor-primaria); color: white; border-top-right-radius: 4px; margin-left: auto; }
+
+.chat-input-area { display: flex; padding: 1rem; border-top: 1px solid var(--cor-borda); gap: 0.5rem; }
+.chat-input-area input { flex-grow: 1; }
+.text-right {
+    text-align: right;
+}
+/* ======================================================== */
+/* === ESTILO PARA O FILTRO DO CABEÇALHO (DASHBOARD) === */
+/* ======================================================== */
+
+.filter-form-header {
+    display: flex;
+    align-items: flex-end;
+    gap: 1rem; /* Espaço entre os grupos de filtro */
+}
+
+.filter-form-header .filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.filter-form-header label {
+    font-size: 0.85em;
+    font-weight: 500;
+    color: var(--cor-texto-secundario);
+    margin-left: 0.25rem;
+    white-space: nowrap; /* Impede que o texto quebre */
+}
+
+.filter-form-header .date-inputs {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* Estilo para os inputs e selects, usando as variáveis do tema */
+.filter-form-header input[type="date"],
+.filter-form-header select {
+    padding: 0.6rem 0.8rem; /* Um pouco mais compacto para o cabeçalho */
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-principal);
+    font-size: 0.9em;
+    font-family: inherit;
+}
+
+.filter-form-header input:focus,
+.filter-form-header select:focus {
+    outline: none;
+    border-color: var(--cor-primaria);
+    box-shadow: 0 0 0 2px var(--cor-primaria-sombra);
+}
+
+.filter-form-header .filter-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+/* Ajuste para os botões de ação serem mais compactos (só ícone) */
+.filter-form-header .filter-actions button,
+.filter-form-header .filter-actions a {
+    padding: 0.6rem;
+}

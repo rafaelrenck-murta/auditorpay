@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Extrato de Pagamentos - {{ profissional.nome_completo }}</title>
+    <style>
+        @page { size: A4; margin: 1.5cm; }
+        body { font-family: 'Inter', sans-serif; font-size: 10pt; color: #333; }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #20847D; padding-bottom: 1rem; }
+        .header .logo { max-width: 150px; }
+        .header .company-info { text-align: right; font-size: 8pt; color: #666; }
+        h1 { color: #20847D; font-size: 18pt; margin-bottom: 0; }
+        h2 { font-size: 14pt; border-bottom: 1px solid #ccc; padding-bottom: 0.5rem; margin-top: 2rem; }
+        .info-section { background-color: #F4F7F6; padding: 1rem; border-radius: 8px; margin-bottom: 2rem; }
+        .info-section p { margin: 0; padding: 0.2rem 0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+        th, td { border: 1px solid #ccc; padding: 0.6rem; text-align: left; }
+        th { background-color: #E6F3F2; font-size: 9pt; }
+        .total-row td { font-weight: bold; background-color: #E6F3F2; }
+        .text-right { text-align: right; }
+        .footer { position: fixed; bottom: -1cm; left: 0; right: 0; text-align: center; font-size: 8pt; color: #888; }
+    </style>
+</head>
+<body>
+    <div class="footer">
+        AuditorPay - Relatório gerado em {{ data_hoje }}
+    </div>
+
+    <div class="header">
+        <div>
+            <img src="{{ url_for('static', filename='img/sua_logo.png', _external=True) }}" alt="Logo" class="logo">
+        </div>
+        <div class="company-info">
+            <strong>Murta Consultoria Gestão e Auditoria</strong><br>
+            Av. Republica do Libano, 251, RioMar Trade Center<br>
+            Recife - PE<br>
+            contato@murtaconsultoria.com.br
+        </div>
+    </div>
+
+    <h1>Extrato de Pagamentos</h1>
+    
+    <div class="info-section">
+        <p><strong>Profissional:</strong> {{ profissional.nome_completo }}</p>
+    </div>
+
+    <h2>Lançamentos Pagos</h2>
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 15%;">Data Pag.</th>
+                <th>Operadora</th>
+                <th>Serviço</th>
+                <th class="text-right">Qtd.</th>
+                <th class="text-right">Valor Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for lancamento in lancamentos %}
+            <tr>
+                <td>{{ lancamento.data_aprovacao.strftime('%d/%m/%Y') }}</td>
+                <td>{{ lancamento.operadora.nome }}</td>
+                <td>{{ lancamento.servico.nome }}</td>
+                <td class="text-right">{{ lancamento.quantidade }}</td>
+                <td class="text-right">R$ {{ "%.2f"|format(lancamento.valor_total_repasse)|replace('.', ',') }}</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="5" style="text-align: center;">Nenhum lançamento pago encontrado para este profissional no período.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="total-row">
+                <td colspan="4" class="text-right">VALOR TOTAL PAGO NO PERÍODO</td>
+                <td class="text-right">R$ {{ "%.2f"|format(total_pago)|replace('.', ',') }}</td>
+            </tr>
+        </tfoot>
+    </table>
+
+</body>
+</html>

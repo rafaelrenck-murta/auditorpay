@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+
+{% block title %}Minhas Notificações{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <h1 class="h3 mb-4 text-gray-800">Minhas Notificações</h1>
+
+    <div class="card shadow mb-4">
+        <div class="card-body">
+            <ul class="list-group list-group-flush">
+                {% if notificacoes %}
+                    {% for notif in notificacoes %}
+                        <a href="{{ notif.url_destino or '#' }}" class="list-group-item list-group-item-action flex-column align-items-start {% if not notif.lida %}list-group-item-light font-weight-bold{% endif %}">
+                            <div class="d-flex w-100 justify-content-between">
+                                <p class="mb-1">{{ notif.mensagem }}</p>
+                                <small>{{ notif.timestamp.strftime('%d/%m/%Y às %H:%M') }}</small>
+                            </div>
+                        </a>
+                    {% endfor %}
+                {% else %}
+                    <li class="list-group-item">Você não tem nenhuma notificação.</li>
+                {% endif %}
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}

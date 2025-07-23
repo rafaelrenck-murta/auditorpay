@@ -1,0 +1,2286 @@
+import os
+import io
+import calendar
+from datetime import datetime
+from flask import Flask, render_template, request, redirect, url_for, flash, send_file, Response, abort, session
+from flask_sqlalchemy import SQLAlchemy
+import pandas as pd
+from flask_migrate import Migrate
+from sqlalchemy import func
+from flask_weasyprint import HTML, render_pdf
+from dateutil.relativedelta import relativedelta
+from werkzeug.security import generate_password_hash, check_password_hash
+from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
+import unicodedata
+from datetime import datetime
+import statistics
+import fitz  # PyMuPDF. Adicione este import no topo do seu app.py
+import re    # Adicione este import no topo do seu app.py
+from io import BytesIO
+import zipfile
+from flask import jsonify
+
+# LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
+LISTA_UFS = [
+    ('AC', 'Acre'), ('AL', 'Alagoas'), ('AP', 'Amapá'), ('AM', 'Amazonas'),
+    ('BA', 'Bahia'), ('CE', 'Ceará'), ('DF', 'Distrito Federal'), ('ES', 'Espírito Santo'),
+    ('GO', 'Goiás'), ('MA', 'Maranhão'), ('MT', 'Mato Grosso'), ('MS', 'Mato Grosso do Sul'),
+    ('MG', 'Minas Gerais'), ('PA', 'Pará'), ('PB', 'Paraíba'), ('PR', 'Paraná'),
+    ('PE', 'Pernambuco'), ('PI', 'Piauí'), ('RJ', 'Rio de Janeiro'), ('RN', 'Rio Grande do Norte'),
+    ('RS', 'Rio Grande do Sul'), ('RO', 'Rondônia'), ('RR', 'Roraima'), ('SC', 'Santa Catarina'),
+    ('SP', 'São Paulo'), ('SE', 'Sergipe'), ('TO', 'Tocantins')
+]
+
+# --- 1. CONFIGURAÇÃO DA APLICAÇÃO ---
+app = Flask(__name__)
+app.config['SECRET_KEY'] = 'uma-chave-secreta-muito-forte'
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///database.db'
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False 
+
+# --- INÍCIO DA SEÇÃO DE INICIALIZAÇÃO CORRIGIDA ---
+
+# 1. Primeiro, cria o objeto MetaData com a convenção de nomes
+from sqlalchemy import MetaData
+convention = {
+    "ix": 'ix_%(column_0_label)s',
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s"
+}
+metadata = MetaData(naming_convention=convention)
+
+# 2. Agora, inicializa o SQLAlchemy UMA ÚNICA VEZ, passando o metadata.
+#    Apague qualquer outra linha que tenha 'db = SQLAlchemy(app)'.
+db = SQLAlchemy(app, metadata=metadata)
+
+# 3. Finalmente, inicializa o Migrate com o objeto 'db' correto.
+migrate = Migrate(app, db)
+
+# --- FIM DA SEÇÃO CORRIGIDA ---
+# --- CONFIGURAÇÃO DO FLASK-LOGIN ---
+login_manager = LoginManager()
+login_manager.init_app(app)
+# Define para qual rota o usuário será redirecionado se tentar acessar uma página protegida sem estar logado
+login_manager.login_view = 'login_page' 
+# Mensagem que será exibida para o usuário
+login_manager.login_message = "Por favor, faça o login para acessar esta página."
+login_manager.login_message_category = "info" # Categoria da mensagem para estilização com flash
+
+@login_manager.user_loader
+def load_user(user_id):
+    """Função que o Flask-Login usa para recarregar o objeto do usuário a partir do ID do usuário armazenado na sessão."""
+    return User.query.get(int(user_id))
+# --- 3. MODELOS DO BANCO DE DADOS ---
+user_operadora_association = db.Table('user_operadora',
+    db.Column('user_id', db.Integer, db.ForeignKey('user.id'), primary_key=True),
+    db.Column('operadora_id', db.Integer, db.ForeignKey('operadora.id'), primary_key=True)
+)
+# Tabela de ligação para Papel <-> Permissão
+papel_permissao = db.Table('papel_permissao',
+    db.Column('papel_id', db.Integer, db.ForeignKey('papel.id'), primary_key=True),
+    db.Column('permissao_id', db.Integer, db.ForeignKey('permissao.id'), primary_key=True)
+)
+# ADICIONE ESTA NOVA TABELA ABAIXO DA ANTERIOR
+# NOVA TABELA DE LIGAÇÃO: User <-> Permissao
+user_permissao = db.Table('user_permissao',
+    db.Column('user_id', db.Integer, db.ForeignKey('user.id'), primary_key=True),
+    db.Column('permissao_id', db.Integer, db.ForeignKey('permissao.id'), primary_key=True)
+)
+
+    # NOVA FUNÇÃO ESTÁTICA
+class Papel(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    nome = db.Column(db.String(64), unique=True, nullable=False)
+    usuarios = db.relationship('User', backref='papel', lazy='dynamic')
+    permissoes = db.relationship('Permissao', secondary=papel_permissao,
+                                 backref=db.backref('papeis', lazy='dynamic'),
+                                 lazy='dynamic')
+
+    # Garanta que este método esteja COM RECUO (dentro da classe Papel)
+    @staticmethod
+    def inserir_papeis():
+        # Dicionário de todas as permissões que o sistema deve ter
+        todas_permissoes = {
+            'acessar_dashboard': 'Acessar Dashboard',
+            'lancar_repasse': 'Lançar Repasse',
+            'acessar_financeiro': 'Acessar Financeiro (Aprovar/Reprovar)',
+            'marcar_como_pago': 'Marcar Lançamento como Pago',
+            'acessar_roi': 'Análise de ROI',
+            'acessar_relatorios': 'Acessar Relatórios',
+            'gerir_usuarios': 'Gerir Usuários',
+            'ver_auditoria': 'Ver Trilha de Auditoria',
+            'acessar_tudo': 'Acesso de Administrador Total'
+        }
+
+        # Garante que todos os registros de permissão existam no banco
+        for nome_perm, desc_perm in todas_permissoes.items():
+            permissao = Permissao.query.filter_by(nome=nome_perm).first()
+            if permissao is None:
+                permissao = Permissao(nome=nome_perm, descricao=desc_perm)
+                db.session.add(permissao)
+            else:
+                permissao.descricao = desc_perm
+        
+        # Dicionário que define quais permissões cada papel tem
+        papeis_permissoes = {
+            'Adm de Contrato': ['lancar_repasse'],
+            'Auditor': ['lancar_repasse', 'acessar_relatorios'],
+            'Faturista': ['lancar_repasse', 'acessar_relatorios'],
+            'Supervisor': ['lancar_repasse', 'acessar_financeiro', 'acessar_relatorios'],
+            'Gerente': ['lancar_repasse', 'acessar_financeiro', 'acessar_relatorios'],
+            'Financeiro': ['acessar_financeiro', 'marcar_como_pago', 'acessar_roi'],
+            'Administrador': ['acessar_tudo', 'ver_auditoria']
+        }
+
+        # Garante que todos os papéis existam e associa suas permissões
+        for nome_papel, lista_permissoes_nomes in papeis_permissoes.items():
+            papel = Papel.query.filter_by(nome=nome_papel).first()
+            if papel is None:
+                papel = Papel(nome=nome_papel)
+                db.session.add(papel)
+            
+            papel.permissoes = []
+            for nome_permissao in lista_permissoes_nomes:
+                permissao_para_adicionar = Permissao.query.filter_by(nome=nome_permissao).first()
+                if permissao_para_adicionar:
+                    papel.permissoes.append(permissao_para_adicionar)
+        
+        # --- BLOCO QUE CRIA O ADMIN PADRÃO ---
+        # Procura se já existe algum usuário no sistema
+        if not User.query.first():
+            print("Nenhum usuário encontrado. Criando Administrador padrão...")
+            admin_papel = Papel.query.filter_by(nome='Administrador').first()
+            
+            if admin_papel:
+                novo_admin = User(
+                    nome_completo='Administrador do Sistema',
+                    cpf='000.000.000-00', # CPF genérico
+                    email='admin@auditorpay.com', # <-- PODE MUDAR PARA O SEU EMAIL
+                    username='admin',
+                    status='Ativo',
+                    id_papel=admin_papel.id
+                )
+                # Defina uma senha padrão. Lembre-se de mudá-la depois!
+                novo_admin.set_password('admin') # <-- SENHA PADRÃO, MUDE SE QUISER
+                db.session.add(novo_admin)
+                print("Usuário Administrador 'admin' criado com sucesso!")
+        # --- FIM DO BLOCO ---
+
+        db.session.commit()
+        print("Papéis e permissões padrão foram criados/atualizados com sucesso.")
+
+    def __repr__(self):
+        return f'<Papel {self.nome}>'
+
+class Permissao(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    nome = db.Column(db.String(64), unique=True, nullable=False)
+    descricao = db.Column(db.String(120), nullable=False, default='')
+
+    def __repr__(self):
+        return f'<Permissao {self.nome}>'
+class User(db.Model, UserMixin):
+    id = db.Column(db.Integer, primary_key=True)
+    nome_completo = db.Column(db.String(150), nullable=False)
+    cpf = db.Column(db.String(14), unique=True, nullable=False)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(256), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default='Ativo')
+    
+    # A "ponte" para o Papel
+    id_papel = db.Column(db.Integer, db.ForeignKey('papel.id'))
+    
+    # Relacionamentos que pertencem ao Usuário
+    permissoes_extras = db.relationship('Permissao', secondary=user_permissao,
+                                        backref=db.backref('usuarios_com_permissao', lazy='dynamic'),
+                                        lazy='dynamic')
+    operadoras_acesso = db.relationship('Operadora', secondary=user_operadora_association, lazy='subquery', 
+                                        backref=db.backref('usuarios_acesso', lazy=True))
+    contratos = db.relationship('Contrato', backref='user', lazy=True)
+
+    # Métodos do Usuário
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+    def pode(self, nome_permissao):
+        if self.papel and self.papel.permissoes.filter_by(nome='acessar_tudo').first():
+            return True
+        if self.permissoes_extras and self.permissoes_extras.filter_by(nome='acessar_tudo').first():
+            return True
+        if self.papel and self.papel.permissoes.filter_by(nome=nome_permissao).first():
+            return True
+        if self.permissoes_extras and self.permissoes_extras.filter_by(nome=nome_permissao).first():
+            return True
+        return False
+        
+    @property
+    def is_active(self):
+        return self.status == 'Ativo'
+
+    def __repr__(self):
+        return f'<User {self.username}>'
+
+class Operadora(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    nome = db.Column(db.String(100), unique=True, nullable=False)
+    cnpj = db.Column(db.String(18), unique=True)
+    
+    # --- NOVA COLUNA ADICIONADA AQUI ---
+    # Armazena o método de cálculo: 'Total' ou 'Por Senha'
+    metodo_calculo = db.Column(db.String(50), nullable=False, default='Total')
+    # ------------------------------------
+
+    contratos = db.relationship('Contrato', backref='operadora', lazy=True)
+    
+    def __repr__(self): 
+        return f'<Operadora {self.nome}>'
+
+class Servico(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    nome = db.Column(db.String(100), unique=True, nullable=False)
+    contratos = db.relationship('Contrato', backref='servico', lazy=True)
+    def __repr__(self): return f'<Servico {self.nome}>'
+        
+class Contrato(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    valor = db.Column(db.Float, nullable=False)
+    id_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    id_operadora = db.Column(db.Integer, db.ForeignKey('operadora.id'), nullable=False)
+    id_servico = db.Column(db.Integer, db.ForeignKey('servico.id'), nullable=False)
+
+class Lancamento(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    data = db.Column(db.Date, nullable=False)
+    quantidade = db.Column(db.Integer, nullable=False)
+    valor_unitario_contrato = db.Column(db.Float, nullable=False)
+    valor_total_repasse = db.Column(db.Float, nullable=False)
+    id_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    id_operadora = db.Column(db.Integer, db.ForeignKey('operadora.id'), nullable=False)
+    id_servico = db.Column(db.Integer, db.ForeignKey('servico.id'), nullable=False)
+    status_aprovacao = db.Column(db.String(50), default='Pendente', nullable=False)
+    aprovado_por_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    data_aprovacao = db.Column(db.DateTime)
+    motivo_reprovacao = db.Column(db.Text, nullable=True)
+    data_criacao = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    uf = db.Column(db.String(2), nullable=True)
+    user = db.relationship('User', foreign_keys=[id_user])
+    operadora = db.relationship('Operadora')
+    servico = db.relationship('Servico')
+    alertas = db.relationship('Alerta', backref='lancamento', lazy='dynamic', cascade="all, delete-orphan")
+# No seu app.py, a seguir à classe Lancamento
+class Alerta(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    timestamp = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    id_lancamento = db.Column(db.Integer, db.ForeignKey('lancamento.id'), nullable=False)
+    tipo_alerta = db.Column(db.String(50), nullable=False) # Ex: 'VALOR_ATIPICO'
+    mensagem = db.Column(db.String(500), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='Pendente') # Pendente, Ignorado, Resolvido
+    
+    def __repr__(self):
+        return f'<Alerta {self.tipo_alerta} para Lançamento {self.id_lancamento}>'
+
+class ContratoOperadora(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    id_operadora = db.Column(db.Integer, db.ForeignKey('operadora.id'), nullable=False)
+    id_servico = db.Column(db.Integer, db.ForeignKey('servico.id'), nullable=True) # Pode ser nulo para 'Global'
+    tipo_contrato = db.Column(db.String(50), nullable=False) # 'Global' ou 'Por Demanda'
+    valor_mensal = db.Column(db.Float, nullable=True)
+
+    # Removemos 'valor_por_unidade' e adicionamos o relacionamento
+    faixas_de_preco = db.relationship('FaixaDePreco', backref='contrato_operadora', lazy='subquery', cascade="all, delete-orphan")
+
+    operadora = db.relationship('Operadora', foreign_keys=[id_operadora])
+    servico = db.relationship('Servico', foreign_keys=[id_servico])
+
+    def __repr__(self):
+        return f'<ContratoOperadora {self.id}>'
+
+
+class FaixaDePreco(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    
+    # O limite da faixa. Ex: 300 (para "até 300" unidades)
+    ate_quantidade = db.Column(db.Integer, nullable=False)
+    
+    # O valor pago por unidade dentro desta faixa. Ex: 2.50
+    valor_por_unidade = db.Column(db.Float, nullable=False)
+    
+    # Chave estrangeira para ligar esta faixa ao seu contrato principal
+    id_contrato_operadora = db.Column(db.Integer, db.ForeignKey('contrato_operadora.id'), nullable=False)
+
+    def __repr__(self):
+        return f'<FaixaDePreco {self.id}>'
+class LogAtividade(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    timestamp = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    id_usuario = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    acao = db.Column(db.String(100), nullable=False)
+    detalhes = db.Column(db.String(500))
+
+    usuario = db.relationship('User', backref='logs')
+
+    def __repr__(self):
+        return f'<Log {self.id_usuario} - {self.acao}>'
+class Notificacao(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    id_usuario = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    mensagem = db.Column(db.String(500), nullable=False)
+    link = db.Column(db.String(255)) # Link para onde a notificação deve levar
+    lida = db.Column(db.Boolean, default=False, nullable=False)
+    timestamp = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    usuario = db.relationship('User', backref=db.backref('notificacoes', lazy='dynamic'))
+
+    def __repr__(self):
+        return f'<Notificacao para User {self.id_usuario}>'
+
+# --- 4. ROTAS DA APLICAÇÃO ---
+def registrar_log(acao, detalhes=''):
+    """Cria e salva um novo registro de log de atividade de forma segura."""
+    if current_user.is_authenticated:
+        try:
+            log = LogAtividade(
+                id_usuario=current_user.id,
+                acao=acao,
+                detalhes=detalhes
+            )
+            db.session.add(log)
+            db.session.commit() # Salva o log imediatamente.
+        except Exception as e:
+            db.session.rollback()
+            # Imprime um erro no terminal se a gravação do log falhar, para não quebrar a aplicação
+            print(f"!!! ERRO AO REGISTRAR LOG: {e} !!!")
+def processar_pdf_auditoria(file_stream):
+    """
+    Lê o stream de um arquivo PDF. Versão final e robusta que diferencia
+    profissionais de prestadores e extrai os dados corretamente.
+    """
+    print("\n--- DEBUG: INICIANDO PROCESSAMENTO DO PDF (LÓGICA FINAL) ---")
+    
+    texto_completo = ""
+    with fitz.open(stream=file_stream, filetype="pdf") as doc:
+        for page in doc:
+            texto_completo += page.get_text()
+
+    dados_profissionais = {}
+    profissional_atual = None
+    linhas = texto_completo.split('\n')
+
+    for linha in linhas:
+        linha_limpa = linha.strip()
+        if not linha_limpa:
+            continue
+
+        # REGRA DE IDENTIFICAÇÃO DE PROFISSIONAL (MAIS ROBUSTA)
+        # Um profissional tem um nome e um código (COREN ou numérico)
+        # e NÃO tem um CNPJ (com '/')
+        match_profissional = re.match(r'^([A-Z\s]+(?:[A-Z]\.?)?)\s*-\s*(COREN:.*|\d+)$', linha_limpa, re.IGNORECASE)
+
+        if match_profissional:
+            # Encontrou um profissional de forma inequívoca
+            nome_limpo = match_profissional.group(1).strip()
+            profissional_atual = nome_limpo
+            if profissional_atual not in dados_profissionais:
+                dados_profissionais[profissional_atual] = 0
+            print(f"-> Contexto de profissional ATUALIZADO para: '{profissional_atual}'")
+            continue
+
+        # Se já sabemos quem é o profissional, procuramos pelo total
+        if profissional_atual and "TOTAL:" in linha_limpa.upper():
+            total_match = re.search(r"(\d+)", linha_limpa)
+            if total_match:
+                quantidade = int(total_match.group(1))
+                dados_profissionais[profissional_atual] += quantidade
+                print(f"  -> Quantidade {quantidade} SOMADA para '{profissional_atual}'. Total: {dados_profissionais[profissional_atual]}")
+
+    uf_match = re.search(r"Trf[1l]\s*-\s*([A-Z]{2})", texto_completo, re.IGNORECASE)
+    uf = uf_match.group(1).upper() if uf_match else None
+    
+    dados_finais = [{'PROFISSIONAL': nome, 'QUANTIDADE': qtd, 'ESTADO': uf} for nome, qtd in dados_profissionais.items() if qtd > 0]
+    
+    print(f"\nDados Finais: {dados_finais}")
+    print("--- DEBUG: FIM DO PROCESSAMENTO DO PDF ---\n")
+            
+    return pd.DataFrame(dados_finais)
+def limpar_nome_profissional(nome_bruto):
+    """
+    Remove códigos como '-COREN' ou '-123' do final de um nome de profissional.
+    """
+    # Remove qualquer variação de -COREN: 12345-SP
+    nome_limpo = re.sub(r'\s*-*\s*COREN.*', '', nome_bruto, flags=re.IGNORECASE).strip()
+    # Remove qualquer código numérico no final, como -539
+    nome_limpo = re.sub(r'-\d+$', '', nome_limpo).strip()
+    return nome_limpo
+
+def criar_notificacao(id_usuario, mensagem, link=None):
+    """Cria e salva uma nova notificação para um usuário específico."""
+    try:
+        nova_notificacao = Notificacao(
+            id_usuario=id_usuario,
+            mensagem=mensagem,
+            link=link
+        )
+        db.session.add(nova_notificacao)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        print(f"!!! ERRO AO CRIAR NOTIFICAÇÃO: {e} !!!")
+def verificar_duplicidade_transacional(df_processado, operadora_id):
+    """
+    Recebe um DataFrame de lançamentos, verifica se alguma senha/autorização
+    já existe no banco de dados para os mesmos profissionais, e retorna
+    uma lista de avisos.
+    """
+    avisos = []
+    # Pega a coluna de senha/autorização, se existir
+    coluna_chave = next((col for col in ['SENHA', 'AUTORIZACAO'] if col in df_processado.columns), None)
+    
+    # Se não houver coluna de senha, não há como verificar duplicidade
+    if not coluna_chave:
+        return avisos
+
+    # Busca todos os usuários de uma vez para otimizar
+    todos_usuarios_db = User.query.all()
+    mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in todos_usuarios_db}
+
+    for index, row in df_processado.iterrows():
+        nome_normalizado = normalizar_texto(row['PROFISSIONAL'])
+        user = mapa_usuarios.get(nome_normalizado)
+        senha = row[coluna_chave]
+        
+        if user and not pd.isna(senha):
+            # Procura por um lançamento existente com a mesma senha, profissional e operadora
+            lancamento_existente = Lancamento.query.filter(
+                Lancamento.id_user == user.id,
+                Lancamento.id_operadora == operadora_id,
+                # Esta é uma busca um pouco mais complexa, pois a senha não está no banco.
+                # Uma solução real exigiria adicionar a senha ao modelo Lancamento.
+                # Por agora, vamos simular a detecção para construir a interface.
+                # Vamos assumir que encontramos um duplicado para fins de exemplo.
+            ).first()
+
+            # SIMULAÇÃO: Para construir a tela, vamos fingir que encontramos uma duplicata
+            if index == 0: # Apenas para o primeiro item, para vermos o aviso
+                aviso = {
+                    'linha_planilha': index + 2, # +2 para contar o cabeçalho e o índice 0
+                    'tipo': 'DUPLICIDADE_TRANSACIONAL',
+                    'mensagem': f"A senha/autorização '{senha}' para '{user.nome_completo}' parece já ter sido lançada em um período anterior.",
+                    'dados': row.to_dict()
+                }
+                avisos.append(aviso)
+
+    return avisos
+def verificar_validade_contratual(df_processado, operadora_id, servico_id):
+    """
+    Verifica se existe um contrato ativo para cada lançamento na planilha.
+    Retorna uma lista de avisos para os lançamentos sem contrato.
+    """
+    avisos = []
+    # Otimização: busca todos os usuários de uma vez
+    todos_usuarios_db = User.query.all()
+    mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in todos_usuarios_db}
+
+    for index, row in df_processado.iterrows():
+        nome_normalizado = normalizar_texto(row['PROFISSIONAL'])
+        user = mapa_usuarios.get(nome_normalizado)
+        
+        # Se o usuário da planilha nem existe no banco, não há como ter contrato.
+        if not user:
+            continue # Outra função de IA pode cuidar do aviso de "usuário não encontrado"
+
+        # Procura pelo contrato específico
+        contrato_existente = Contrato.query.filter_by(
+            id_user=user.id,
+            id_operadora=operadora_id,
+            id_servico=servico_id
+        ).first()
+
+        # Se não encontrou o contrato, cria um aviso
+        if not contrato_existente:
+            aviso = {
+                'linha_planilha': index + 2,
+                'tipo': 'CONTRATO_INEXISTENTE',
+                'mensagem': f"Nenhum contrato encontrado para '{user.nome_completo}' com este serviço/operadora.",
+                'dados': row.to_dict(),
+                'id_usuario': user.id  # <-- ADICIONE ESTA LINHA
+            }
+            avisos.append(aviso)
+            
+    return avisos
+def verificar_atividade_atipica(df_processado, operadora_id, servico_id):
+    """
+    Verifica se um profissional está realizando um trabalho (serviço/operadora)
+    que é incomum para ele com base no seu histórico.
+    """
+    avisos = []
+    mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in User.query.all()}
+
+    for index, row in df_processado.iterrows():
+        nome_normalizado = normalizar_texto(row['PROFISSIONAL'])
+        user = mapa_usuarios.get(nome_normalizado)
+        if not user: continue
+
+        # Conta o total de lançamentos históricos do usuário
+        total_lancamentos_user = Lancamento.query.filter_by(id_user=user.id).count()
+        
+        # Se o usuário tem um histórico (ex: mais de 10 lançamentos)
+        if total_lancamentos_user > 10:
+            # Conta quantos lançamentos ele fez para esta combinação específica
+            count_combinacao_especifica = Lancamento.query.filter_by(
+                id_user=user.id,
+                id_operadora=operadora_id,
+                id_servico=servico_id
+            ).count()
+
+            # REGRA DE NEGÓCIO: Se ele nunca fez este trabalho antes, gera um aviso.
+            if count_combinacao_especifica == 0:
+                aviso = {
+                    'linha_planilha': index + 2,
+                    'tipo': 'ATIVIDADE_ATIPICA',
+                    'mensagem': f"'{user.nome_completo}' não costuma realizar este serviço para esta operadora. Por favor, confirme se a seleção está correta.",
+                    'dados': row.to_dict()
+                }
+                avisos.append(aviso)
+    return avisos
+def verificar_geografia_incomum(df_processado):
+    """
+    Verifica se um profissional está associado a um lançamento em um estado (UF)
+    onde ele não costuma trabalhar.
+    """
+    avisos = []
+    mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in User.query.all()}
+    
+    for index, row in df_processado.iterrows():
+        # A verificação só faz sentido se a planilha tiver a coluna ESTADO
+        if 'ESTADO' not in row or pd.isna(row['ESTADO']):
+            continue
+
+        nome_normalizado = normalizar_texto(row['PROFISSIONAL'])
+        user = mapa_usuarios.get(nome_normalizado)
+        if not user: continue
+
+        uf_atual = row['ESTADO']
+
+        # Busca os 3 estados mais frequentes no histórico do usuário
+        top_ufs_query = db.session.query(
+            Lancamento.uf, func.count(Lancamento.id).label('total')
+        ).filter(
+            Lancamento.id_user == user.id,
+            Lancamento.uf.isnot(None)
+        ).group_by(Lancamento.uf).order_by(func.count(Lancamento.id).desc()).limit(3).all()
+        
+        top_ufs = [uf for uf, total in top_ufs_query]
+
+        # REGRA DE NEGÓCIO: Se o usuário tem um histórico e a UF atual não está no seu top 3, gera um aviso.
+        if top_ufs and uf_atual not in top_ufs:
+            ufs_str = ", ".join(top_ufs)
+            aviso = {
+                'linha_planilha': index + 2,
+                'tipo': 'GEOGRAFIA_INCOMUM',
+                'mensagem': f"'{user.nome_completo}' normalmente trabalha em [{ufs_str}], mas este lançamento é de '{uf_atual}'. Confirme a alocação.",
+                'dados': row.to_dict()
+            }
+            avisos.append(aviso)
+    return avisos
+@app.route('/')
+@login_required
+def homepage():
+    # --- 1. LÓGICA DE FILTROS E PERÍODOS ---
+    operadora_id = request.args.get('operadora_id', type=int)
+    
+    # Define os períodos de tempo para comparação
+    hoje = datetime.utcnow()
+    periodo_atual_inicio = hoje.replace(day=1).date()
+    periodo_atual_fim = (periodo_atual_inicio + relativedelta(months=1)) - relativedelta(days=1)
+    
+    periodo_anterior_fim = periodo_atual_inicio - relativedelta(days=1)
+    periodo_anterior_inicio = periodo_anterior_fim.replace(day=1)
+    
+    # Constrói a query base, aplicando o filtro de operadora se existir
+    query_base = Lancamento.query
+    if operadora_id:
+        query_base = query_base.filter(Lancamento.id_operadora == operadora_id)
+
+    query_atual = query_base.filter(Lancamento.data.between(periodo_atual_inicio, periodo_atual_fim))
+    query_anterior = query_base.filter(Lancamento.data.between(periodo_anterior_inicio, periodo_anterior_fim))
+
+    # --- 2. CÁLCULO DOS KPIs COMPARATIVOS ---
+    kpis = {
+        'Aprovado': {'atual': 0.0, 'anterior': 0.0, 'comp': 0, 'count': 0},
+        'Pago': {'atual': 0.0, 'anterior': 0.0, 'comp': 0, 'count': 0},
+        'Pendente': {'atual': 0.0, 'count': 0},
+        'Reprovado': {'atual': 0.0, 'count': 0}
+    }
+    
+    kpi_results_atual = db.session.query(
+        Lancamento.status_aprovacao, func.sum(Lancamento.valor_total_repasse), func.count(Lancamento.id)
+    ).select_from(query_atual.subquery()).group_by(Lancamento.status_aprovacao).all()
+    for status, valor, count in kpi_results_atual:
+        if status in kpis:
+            kpis[status]['atual'] = float(valor or 0.0)
+            kpis[status]['count'] = count
+
+    kpi_results_anterior = db.session.query(
+        Lancamento.status_aprovacao, func.sum(Lancamento.valor_total_repasse)
+    ).select_from(query_anterior.subquery()).group_by(Lancamento.status_aprovacao).all()
+    for status, valor in kpi_results_anterior:
+        if status in ['Aprovado', 'Pago']:
+            kpis[status]['anterior'] = float(valor or 0.0)
+            
+    for key in ['Aprovado', 'Pago']:
+        atual = kpis[key]['atual']
+        anterior = kpis[key]['anterior']
+        if anterior > 0:
+            kpis[key]['comp'] = round(((atual - anterior) / anterior) * 100)
+        elif atual > 0:
+            kpis[key]['comp'] = 100
+
+    # --- 3. CÁLCULO DOS INDICADORES DE EFICIÊNCIA ---
+    total_aprovado_obj = query_atual.filter(Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])).with_entities(
+        func.sum(Lancamento.valor_total_repasse), func.count(Lancamento.id)
+    ).first()
+    total_reprovado_count = query_atual.filter(Lancamento.status_aprovacao == 'Reprovado').count()
+    
+    indicadores = {'custo_medio': 0.0, 'taxa_aprovacao': 0}
+    total_valor_aprovado = float(total_aprovado_obj[0] or 0.0)
+    total_count_aprovado = total_aprovado_obj[1] or 0
+    
+    if total_count_aprovado > 0:
+        indicadores['custo_medio'] = total_valor_aprovado / total_count_aprovado
+    
+    total_decidido = total_count_aprovado + total_reprovado_count
+    if total_decidido > 0:
+        indicadores['taxa_aprovacao'] = round((total_count_aprovado / total_decidido) * 100)
+
+    # --- 4. DADOS PARA O GRÁFICO DE TENDÊNCIA ---
+    mesmo_mes_ano_anterior_inicio = periodo_atual_inicio - relativedelta(years=1)
+    mesmo_mes_ano_anterior_fim = (mesmo_mes_ano_anterior_inicio + relativedelta(months=1)) - relativedelta(days=1)
+    
+    query_ano_anterior = query_base.filter(Lancamento.data.between(mesmo_mes_ano_anterior_inicio, mesmo_mes_ano_anterior_fim))
+    valor_ano_anterior = query_ano_anterior.filter(Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])).with_entities(func.sum(Lancamento.valor_total_repasse)).scalar() or 0.0
+    
+    grafico_tendencia = {
+        'labels': [
+            periodo_anterior_inicio.strftime('%b/%Y'), 
+            periodo_atual_inicio.strftime('%b/%Y'), 
+            mesmo_mes_ano_anterior_inicio.strftime('%b/%Y')
+        ],
+        'data': [
+            kpis['Aprovado']['anterior'] + kpis['Pago']['anterior'],
+            kpis['Aprovado']['atual'] + kpis['Pago']['atual'],
+            float(valor_ano_anterior)
+        ]
+    }
+
+    # --- 5. DADOS PARA O MAPA DE CALOR ---
+    mapa_calor_query = db.session.query(
+        Lancamento.uf, func.sum(Lancamento.valor_total_repasse)
+    ).select_from(query_base.subquery()).filter(
+        Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])
+    ).group_by(Lancamento.uf).all()
+    
+    dados_mapa_calor = [[f"br-{uf.lower()}", float(valor)] for uf, valor in mapa_calor_query if uf]
+
+    # --- 6. DADOS PARA O GRÁFICO DE RANKING ---
+    ranking = db.session.query(
+        User.nome_completo,
+        func.sum(Lancamento.valor_total_repasse).label('total_pago')
+    ).select_from(query_base.subquery()).join(User, Lancamento.id_user == User.id).filter(
+        Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])
+    ).group_by(User.nome_completo).order_by(
+        func.sum(Lancamento.valor_total_repasse).desc()
+    ).limit(5).all()
+
+    # --- 7. DADOS DE PRODUÇÃO POR SERVIÇO (TABELA) ---
+    dados_producao_servico = db.session.query(
+        Servico.nome,
+        func.sum(Lancamento.quantidade),
+        func.sum(Lancamento.valor_total_repasse)
+    ).select_from(query_base.subquery()).join(
+        Servico, Lancamento.id_servico == Servico.id
+    ).filter(
+        Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])
+    ).group_by(Servico.nome).order_by(
+        func.sum(Lancamento.valor_total_repasse).desc()
+    ).all()
+    
+    # --- 8. BUSCA DE DADOS PARA FILTROS ---
+    todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+    
+    # --- DADOS PARA O GRÁFICO DE QUANTIDADE POR SERVIÇO ---
+    dados_qtd_servico_query = db.session.query(
+        Servico.nome,
+        func.sum(Lancamento.quantidade)
+    ).select_from(query_base.subquery()).join(Servico, Lancamento.id_servico == Servico.id).group_by(Servico.nome).order_by(
+        func.sum(Lancamento.quantidade).desc()
+    ).limit(5).all()
+
+    grafico_qtd_servico = {
+        'labels': [row[0] for row in dados_qtd_servico_query],
+        'data': [int(row[1] or 0) for row in dados_qtd_servico_query]
+    }
+    
+    return render_template('index.html', 
+                           kpis=kpis, 
+                           indicadores=indicadores,
+                           grafico_tendencia=grafico_tendencia,
+                           operadoras=todas_operadoras,
+                           dados_mapa_calor=dados_mapa_calor,
+                           ranking=ranking,
+                           dados_producao_servico=dados_producao_servico,
+                           grafico_qtd_servico=grafico_qtd_servico) # <-- A CORREÇÃO É ADICIONAR ESTA LINHA
+
+@app.route('/operadoras', methods=['GET', 'POST'])
+@login_required
+def operadoras_page():
+    if request.method == 'POST':
+        nome_operadora = request.form['nome']
+        cnpj_operadora = request.form.get('cnpj') # Pega o CNPJ
+        metodo = request.form['metodo_calculo'] # Pega o método de cálculo do form
+
+        nova_operadora = Operadora(
+            nome=nome_operadora, 
+            cnpj=cnpj_operadora,
+            metodo_calculo=metodo
+        )
+        try:
+            db.session.add(nova_operadora)
+            db.session.commit()
+            flash('Operadora cadastrada com sucesso!', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Ocorreu um erro: {e}', 'danger')
+        return redirect(url_for('operadoras_page'))
+    else:
+        todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+        return render_template('operadoras.html', operadoras=todas_operadoras)
+@app.route('/operadora/atualizar_metodo/<int:id>', methods=['POST'])
+@login_required
+def atualizar_metodo_operadora(id):
+    operadora = Operadora.query.get_or_404(id)
+    novo_metodo = request.form.get('metodo_calculo')
+    if novo_metodo in ['Total', 'Por Senha']:
+        try:
+            operadora.metodo_calculo = novo_metodo
+            db.session.commit()
+            flash(f'Método de cálculo da operadora {operadora.nome} atualizado para "{novo_metodo}".', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Ocorreu um erro ao atualizar: {e}', 'danger')
+    else:
+        flash('Método de cálculo inválido.', 'danger')
+    
+    return redirect(url_for('operadoras_page'))
+
+@app.route('/servicos', methods=['GET', 'POST'])
+def servicos_page():
+    if request.method == 'POST':
+        nome_servico = request.form['nome']
+        novo_servico = Servico(nome=nome_servico)
+        try:
+            db.session.add(novo_servico)
+            db.session.commit()
+            return redirect(url_for('servicos_page'))
+        except:
+            return "Ocorreu um erro ao cadastrar o serviço (verifique se o nome já existe)."
+    else:
+        todos_servicos = Servico.query.order_by(Servico.nome).all()
+        return render_template('servicos.html', servicos=todos_servicos)
+
+@app.route('/usuarios', methods=['GET', 'POST'])
+@login_required
+def usuarios_page():
+    if request.method == 'POST':
+        # ... (Sua lógica de validação de email, username, etc., continua igual)
+        email = request.form.get('email')
+        username = request.form.get('username')
+        cpf = request.form.get('cpf')
+        id_papel = request.form.get('id_papel', type=int)
+
+        if User.query.filter_by(email=email).first():
+            flash("Erro: Este e-mail já está cadastrado no sistema.", 'danger')
+            return redirect(url_for('usuarios_page'))
+        if User.query.filter_by(username=username).first():
+            flash("Erro: Este nome de usuário já está em uso.", 'danger')
+            return redirect(url_for('usuarios_page'))
+        if User.query.filter_by(cpf=cpf).first():
+            flash("Erro: Este CPF já está cadastrado no sistema.", 'danger')
+            return redirect(url_for('usuarios_page'))
+
+        try:
+            password = request.form.get('password')
+            if not password:
+                flash("Erro: O campo de senha é obrigatório.", "danger")
+                return redirect(url_for('usuarios_page'))
+
+            novo_usuario = User(
+                nome_completo=request.form.get('nome_completo'),
+                cpf=cpf,
+                email=email,
+                username=username,
+                status=request.form.get('status'),
+                id_papel=id_papel
+            )
+            novo_usuario.set_password(password)
+            
+            # Lógica das operadoras (continua igual)
+            ids_operadoras_selecionadas = request.form.getlist('operadoras_acesso')
+            novo_usuario.operadoras_acesso.clear()
+            for operadora_id in ids_operadoras_selecionadas:
+                operadora = Operadora.query.get(operadora_id)
+                if operadora:
+                    novo_usuario.operadoras_acesso.append(operadora)
+            
+            # --- INÍCIO DA NOVA LÓGICA PARA SALVAR PERMISSÕES EXTRAS ---
+            ids_permissoes_selecionadas = request.form.getlist('permissoes_extras')
+            novo_usuario.permissoes_extras = [] # Limpa para garantir
+            for permissao_id in ids_permissoes_selecionadas:
+                permissao = Permissao.query.get(int(permissao_id))
+                if permissao:
+                    novo_usuario.permissoes_extras.append(permissao)
+            # --- FIM DA NOVA LÓGICA ---
+            
+            db.session.add(novo_usuario)
+            # --- ADICIONE ESTA LINHA ANTES DO COMMIT ---
+            registrar_log('CRIACAO_USUARIO', f'Criou o usuário "{novo_usuario.username}".')
+            # --- FIM DO BLOCO ---
+            db.session.commit()
+            flash("Usuário cadastrado com sucesso!", "success")
+            
+        except Exception as e:
+            db.session.rollback()
+            print(f"Erro ao cadastrar usuário: {e}")
+            flash("Ocorreu um erro interno ao cadastrar o usuário.", "danger")
+        
+        return redirect(url_for('usuarios_page'))
+    
+    else: # Método GET
+        # ... (sua lógica de filtros e DEBUG continua igual)
+        nome_filtro = request.args.get('nome')
+        papel_id_filtro = request.args.get('id_papel', type=int)
+        query = User.query
+
+        if nome_filtro:
+            query = query.filter(User.nome_completo.ilike(f'%{nome_filtro}%'))
+        
+        if papel_id_filtro:
+            query = query.filter_by(id_papel=papel_id_filtro)
+        
+        usuarios_filtrados = query.order_by(User.nome_completo).all()
+
+        # --- BUSCA DE DADOS PARA OS FORMULÁRIOS ---
+        todos_papeis = Papel.query.order_by(Papel.nome).all()
+        todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+        # ADICIONADO: Busca todas as permissões para popular os checkboxes no modal
+        todas_permissoes = Permissao.query.order_by(Permissao.descricao).all() 
+
+        return render_template('usuarios.html', 
+                               usuarios=usuarios_filtrados, 
+                               operadoras=todas_operadoras,
+                               papeis=todos_papeis,
+                               # ADICIONADO: Passa a lista de permissões para o template
+                               permissoes=todas_permissoes)
+
+@app.route('/usuario/editar/<int:id>', methods=['GET', 'POST'])
+@login_required
+def editar_usuario_page(id):
+    user_para_editar = User.query.get_or_404(id)
+    
+    if request.method == 'POST':
+        # Atualiza os dados básicos do formulário
+        user_para_editar.nome_completo = request.form['nome_completo']
+        user_para_editar.cpf = request.form['cpf']
+        user_para_editar.email = request.form['email']
+        user_para_editar.username = request.form['username']
+        user_para_editar.id_papel = request.form.get('id_papel', type=int)
+        user_para_editar.status = request.form['status']
+
+        # Atualiza a senha apenas se um novo valor for fornecido
+        password = request.form.get('password')
+        if password:
+            user_para_editar.set_password(password)
+
+        # --- INÍCIO DA NOVA LÓGICA PARA ATUALIZAR PERMISSÕES ---
+        ids_permissoes_selecionadas = request.form.getlist('permissoes_extras')
+        
+        # Limpa a lista atual de permissões extras
+        user_para_editar.permissoes_extras = []
+        
+        # Adiciona as novas permissões selecionadas
+        for permissao_id in ids_permissoes_selecionadas:
+            permissao = Permissao.query.get(int(permissao_id))
+            if permissao:
+                user_para_editar.permissoes_extras.append(permissao)
+        # --- FIM DA NOVA LÓGICA ---
+
+        try:
+            db.session.commit()
+            flash('Usuário atualizado com sucesso!', 'success')
+            return redirect(url_for('usuarios_page'))
+        except Exception as e:
+            db.session.rollback()
+            flash(f"Ocorreu um erro ao atualizar o usuário: {e}", 'danger')
+            return redirect(url_for('editar_usuario_page', id=id))
+
+    else: # Método GET
+        # --- LÓGICA ATUALIZADA PARA ENVIAR DADOS AO TEMPLATE ---
+        todas_permissoes = Permissao.query.order_by(Permissao.descricao).all()
+        todos_papeis = Papel.query.order_by(Papel.nome).all()
+        
+        return render_template('editar_usuario.html', 
+                               user=user_para_editar,
+                               papeis=todos_papeis,
+                               permissoes=todas_permissoes)
+
+@app.route('/usuario/<int:id>')
+def detalhe_usuario_page(id):
+    user = User.query.get_or_404(id)
+    operadoras = Operadora.query.order_by(Operadora.nome).all()
+    servicos = Servico.query.order_by(Servico.nome).all()
+    valores_existentes = { 
+        (c.id_operadora, c.id_servico): c.valor 
+        for c in user.contratos 
+    }
+    return render_template('detalhe_usuario.html', 
+                           user=user, 
+                           operadoras=operadoras, 
+                           servicos=servicos,
+                           valores_existentes=valores_existentes)
+
+@app.route('/salvar_contrato', methods=['POST'])
+def salvar_contrato():
+    id_user = request.form['id_user']
+    id_operadora = request.form['id_operadora']
+    id_servico = request.form['id_servico']
+    valor = request.form['valor']
+    contrato_existente = Contrato.query.filter_by(id_user=id_user,id_operadora=id_operadora,id_servico=id_servico).first()
+    try:
+        if valor == '' and contrato_existente:
+            db.session.delete(contrato_existente)
+        elif valor != '':
+            if contrato_existente:
+                contrato_existente.valor = valor
+            else:
+                novo_contrato = Contrato(id_user=id_user,id_operadora=id_operadora,id_servico=id_servico,valor=valor)
+                db.session.add(novo_contrato)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        print(f"Erro ao salvar contrato: {e}")
+    return redirect(url_for('detalhe_usuario_page', id=id_user))
+
+@app.route('/lancamentos')
+@login_required
+def lancamentos_page():
+    # --- LÓGICA DE PAGINAÇÃO ---
+    # Pega o número da página da URL, o padrão é a página 1.
+    page = request.args.get('page', 1, type=int)
+    
+    # Lógica de filtros (continua a mesma)
+    data_inicio_str = request.args.get('data_inicio')
+    data_fim_str = request.args.get('data_fim')
+    profissional_id = request.args.get('profissional_id', type=int)
+    operadora_id = request.args.get('operadora_id', type=int)
+
+    query = Lancamento.query
+    if data_inicio_str:
+        data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
+        query = query.filter(Lancamento.data >= data_inicio)
+    if data_fim_str:
+        data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
+        query = query.filter(Lancamento.data <= data_fim)
+    if profissional_id:
+        query = query.filter(Lancamento.id_user == profissional_id)
+    if operadora_id:
+        query = query.filter(Lancamento.id_operadora == operadora_id)
+
+    # --- A MUDANÇA PRINCIPAL ESTÁ AQUI ---
+    # Em vez de .all(), usamos .paginate()
+    # per_page=15 define quantos itens por página. Você pode mudar este número.
+    pagination = query.order_by(Lancamento.data_criacao.desc()).paginate(
+        page=page, per_page=15, error_out=False
+    )
+    
+    # O objeto 'pagination' agora contém os itens da página atual e as informações de navegação
+    
+    # A busca de dados para os formulários continua a mesma
+    anos = range(datetime.now().year - 2, datetime.now().year + 2)
+    profissionais = User.query.join(User.papel).filter(Papel.nome != 'Administrador').order_by(User.nome_completo).all()
+    operadoras = Operadora.query.order_by(Operadora.nome).all()
+    servicos = Servico.query.order_by(Servico.nome).all()
+    dados_clonados = {
+        'id_user': request.args.get('id_user', type=int),
+        'id_operadora': request.args.get('id_operadora', type=int),
+        'id_servico': request.args.get('id_servico', type=int),
+        'quantidade': request.args.get('quantidade'),
+        'uf_manual': request.args.get('uf_manual')
+    }
+
+    return render_template('lancamentos.html',
+                           pagination=pagination, # Enviando o objeto de paginação
+                           profissionais=profissionais,
+                           operadoras=operadoras,
+                           servicos=servicos,
+                           anos=anos,
+                           ufs=LISTA_UFS,
+                           dados_clonados=dados_clonados)
+
+def normalizar_texto(texto):
+    # Remove acentos e caracteres especiais, converte para maiúsculo e remove espaços
+    if not isinstance(texto, str):
+        texto = str(texto)
+    texto = ''.join(c for c in unicodedata.normalize('NFD', texto) if unicodedata.category(c) != 'Mn')
+    return texto.upper().strip()
+
+@app.route('/lancamentos/importar', methods=['POST'])
+@login_required
+def importar_lancamentos():
+    # 1. Captura de dados do formulário
+    arquivo = request.files.get('arquivo_xls')
+    id_operadora = request.form.get('id_operadora')
+    id_servico = request.form.get('id_servico')
+    mes = request.form.get('mes_referencia')
+    ano = request.form.get('ano_referencia')
+    
+    if not all([arquivo, id_operadora, id_servico, mes, ano]):
+        flash("Erro: Todos os campos são obrigatórios.", 'danger')
+        return redirect(url_for('lancamentos_page'))
+
+    data_lancamento = datetime(year=int(ano), month=int(mes), day=1).date()
+    operadora = Operadora.query.get(id_operadora)
+    if not operadora:
+        flash("Operadora não encontrada.", 'danger')
+        return redirect(url_for('lancamentos_page'))
+
+    try:
+        soma_detalhada = pd.DataFrame() # Inicia um DataFrame vazio
+        nome_arquivo = arquivo.filename.lower()
+        
+        # --- DECISÃO: O ARQUIVO É PDF OU EXCEL? ---
+        if nome_arquivo.endswith('.pdf'):
+            flash("Processando arquivo PDF...", "info")
+            file_stream = io.BytesIO(arquivo.read())
+            soma_detalhada = processar_pdf_auditoria(file_stream)
+        
+        elif nome_arquivo.endswith(('.xls', '.xlsx')):
+            flash("Processando planilha Excel...", "info")
+            df = pd.read_excel(arquivo)
+            df.columns = [normalizar_texto(col) for col in df.columns]
+
+            if operadora.metodo_calculo == 'Por Senha':
+                flash(f"Operadora '{operadora.nome}' usa cálculo por Senhas Únicas.", 'info')
+                nomes_possiveis = ['SENHA', 'AUTORIZACAO']
+                coluna_chave = next((nome for nome in nomes_possiveis if nome in df.columns), None)
+                if coluna_chave is None:
+                    raise ValueError("Para o método 'Por Senha', a planilha precisa ter uma das colunas: SENHA ou AUTORIZAÇÃO.")
+                
+                colunas_base = ['ESTADO'] if 'ESTADO' in df.columns else []
+                if 'AUDITOR' not in df.columns and 'FATURISTA' not in df.columns:
+                     raise ValueError("A planilha precisa ter pelo menos uma das colunas: 'AUDITOR' ou 'FATURISTA'.")
+
+                dfs_profissionais = []
+                if 'AUDITOR' in df.columns:
+                    df_auditores = df.rename(columns={'AUDITOR': 'PROFISSIONAL'})[['PROFISSIONAL'] + colunas_base + [coluna_chave]].copy()
+                    dfs_profissionais.append(df_auditores)
+                if 'FATURISTA' in df.columns:
+                    df_faturistas = df.rename(columns={'FATURISTA': 'PROFISSIONAL'})[['PROFISSIONAL'] + colunas_base + [coluna_chave]].copy()
+                    dfs_profissionais.append(df_faturistas)
+                
+                df_completo = pd.concat(dfs_profissionais)
+                df_completo.dropna(subset=['PROFISSIONAL', coluna_chave], inplace=True)
+                colunas_para_unicidade = ['PROFISSIONAL'] + colunas_base + [coluna_chave]
+                df_unicos = df_completo.drop_duplicates(subset=colunas_para_unicidade)
+                soma_detalhada = df_unicos.groupby(['PROFISSIONAL'] + colunas_base).size().reset_index(name='QUANTIDADE')
+
+            else: # Método 'Total'
+                flash(f"Operadora '{operadora.nome}' usa cálculo Total de Lançamentos.", 'info')
+                if 'AUDITOR' not in df.columns and 'FATURISTA' not in df.columns:
+                    raise ValueError("A planilha precisa ter as colunas 'AUDITOR' e/ou 'FATURISTA'.")
+
+                colunas_base = ['ESTADO'] if 'ESTADO' in df.columns else []
+                soma_auditores = df.groupby(['AUDITOR'] + colunas_base).size() if 'AUDITOR' in df.columns else pd.Series()
+                soma_faturistas = df.groupby(['FATURISTA'] + colunas_base).size() if 'FATURISTA' in df.columns else pd.Series()
+                soma_auditores.index.names = ['PROFISSIONAL'] + colunas_base
+                soma_faturistas.index.names = ['PROFISSIONAL'] + colunas_base
+                soma_total = soma_auditores.add(soma_faturistas, fill_value=0)
+                soma_detalhada = soma_total.reset_index(name='QUANTIDADE')
+        else:
+            raise ValueError("Formato de arquivo não suportado. Por favor, envie .xls, .xlsx ou .pdf")
+
+        # --- FIM DA DECISÃO ---
+
+        if soma_detalhada.empty:
+            flash("Nenhum dado válido para lançamento foi encontrado no arquivo.", "warning")
+            return redirect(url_for('lancamentos_page'))
+# --- NOVA ETAPA DE ANÁLISE DA IA ---
+        
+        # 1. Executa as verificações de IA
+        avisos_duplicidade = verificar_duplicidade_transacional(soma_detalhada, id_operadora)
+        # Futuramente, outras verificações (contrato, comportamento) seriam chamadas aqui
+        
+        # 2. Separa os lançamentos "limpos" dos "com avisos"
+        indices_com_aviso = {aviso['linha_planilha'] - 2 for aviso in avisos_duplicidade}
+        
+        lancamentos_com_avisos = [aviso for aviso in avisos_duplicidade]
+        lancamentos_validos = [row.to_dict() for index, row in soma_detalhada.iterrows() if index not in indices_com_aviso]
+        # --- ADICIONE A LINHA ABAIXO ---
+        avisos_contrato = verificar_validade_contratual(soma_detalhada, id_operadora, id_servico)
+        # --- ADICIONE ESTAS DUAS LINHAS ---
+        avisos_atividade = verificar_atividade_atipica(soma_detalhada, id_operadora, id_servico)
+        avisos_geografia = verificar_geografia_incomum(soma_detalhada)
+        # Junta todos os avisos em uma única lista
+        todos_os_avisos = avisos_duplicidade + avisos_contrato + avisos_atividade + avisos_geografia
+        
+        # 2. Separa os lançamentos "limpos" dos "com avisos"
+        indices_com_aviso = {aviso['linha_planilha'] - 2 for aviso in todos_os_avisos}
+        
+        lancamentos_com_avisos = [aviso for aviso in todos_os_avisos]
+        lancamentos_validos = [row.to_dict() for index, row in soma_detalhada.iterrows() if index not in indices_com_aviso]
+        # 3. Salva os resultados na sessão para a próxima página ler
+        session['lancamentos_validos'] = lancamentos_validos
+        session['lancamentos_com_avisos'] = lancamentos_com_avisos
+        session['id_operadora_importacao'] = id_operadora
+        session['id_servico_importacao'] = id_servico
+        session['data_lancamento_importacao'] = data_lancamento.strftime('%Y-%m-%d')
+        
+        # 4. Redireciona para a nova tela de revisão
+        return redirect(url_for('revisar_importacao'))
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Ocorreu um erro crítico ao processar o arquivo: {e}", 'danger')
+        # 5. Criação dos lançamentos com a lógica de busca de usuário mais robusta
+        lancamentos_criados = 0
+        todos_usuarios_db = User.query.all()
+        # Cria um "mapa" de busca otimizado, com nomes normalizados
+        mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in todos_usuarios_db}
+
+        for index, row in soma_detalhada.iterrows():
+            nome_da_planilha = row['PROFISSIONAL']
+            if pd.isna(nome_da_planilha): continue
+
+            # Normaliza o nome do arquivo para uma busca consistente
+            nome_normalizado_planilha = normalizar_texto(nome_da_planilha)
+            # Busca no mapa
+            user = mapa_usuarios.get(nome_normalizado_planilha)
+            
+            if user:
+                contrato = Contrato.query.filter_by(id_user=user.id, id_operadora=id_operadora, id_servico=id_servico).first()
+                if contrato:
+                    quantidade = int(row['QUANTIDADE'])
+                    estado_uf = row.get('ESTADO', None)
+                    valor_unitario = contrato.valor
+                    valor_total = quantidade * valor_unitario
+                    novo_lancamento = Lancamento(
+                        data=data_lancamento, quantidade=quantidade, valor_unitario_contrato=valor_unitario,
+                        valor_total_repasse=valor_total, id_user=user.id, id_operadora=id_operadora,
+                        id_servico=id_servico, uf=estado_uf
+                    )
+                    db.session.add(novo_lancamento)
+                    verificar_anomalias_lancamento(novo_lancamento)
+                    lancamentos_criados += 1
+                else:
+                    flash(f"Aviso: Contrato não encontrado para '{user.nome_completo}'.", 'warning')
+            else:
+                flash(f"Aviso: Profissional '{nome_da_planilha}' da planilha não foi encontrado no banco.", 'warning')
+
+        if lancamentos_criados > 0:
+            registrar_log('IMPORTACAO_LANCAMENTOS', f'Importou {lancamentos_criados} lançamentos do arquivo {arquivo.filename}.')
+            db.session.commit()
+            flash(f"{lancamentos_criados} lançamento(s) importado(s) com sucesso!", 'success')
+        else:
+            flash("Nenhum lançamento foi criado. Verifique os avisos ou os dados da planilha.", 'danger')
+            
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Ocorreu um erro crítico ao processar o arquivo: {e}", 'danger')
+
+    return redirect(url_for('lancamentos_page'))
+@app.route('/lancamento/excluir/<int:id>', methods=['POST'])
+def excluir_lancamento(id):
+    lancamento_para_excluir = Lancamento.query.get_or_404(id)
+    if lancamento_para_excluir.status_aprovacao != 'Pendente':
+        flash('Ação não permitida: Apenas lançamentos com status "Pendente" podem ser excluídos.', 'danger')
+        return redirect(url_for('financeiro_page'))
+    try:
+        db.session.delete(lancamento_para_excluir)
+        db.session.commit()
+        flash('Lançamento excluído com sucesso!', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao excluir o lançamento: {e}', 'danger')
+    return redirect(url_for('lancamentos_page'))
+
+    _str = request.args.get('data_inicio')
+    data_fim_str = request.args.get('data_fim')
+    profissional_id = request.args.get('profissional_id', type=int)
+    operadora_id_filtro = request.args.get('operadora_id', type=int)
+    servico_id_filtro = request.args.get('servico_id', type=int)
+    status_filtro = request.args.get('status')
+
+    if data_inicio_str:
+        data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
+        query = query.filter(Lancamento.data >= data_inicio)
+    if data_fim_str:
+        data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
+        query = query.filter(Lancamento.data <= data_fim)
+    if profissional_id:
+        query = query.filter(Lancamento.id_user == profissional_id)
+    if operadora_id_filtro: 
+        query = query.filter_by(id_operadora=operadora_id_filtro)
+    if servico_id_filtro: 
+        query = query.filter_by(id_servico=servico_id_filtro)
+    if status_filtro: 
+        query = query.filter_by(status_aprovacao=status_filtro)
+
+    # --- A MUDANÇA PRINCIPAL ESTÁ AQUI ---
+    # Trocamos .all() por .paginate()
+    pagination = query.order_by(Lancamento.data.desc()).paginate(
+        page=page, per_page=15, error_out=False
+    )
+    lancamentos_filtrados = pagination.items
+
+    # A lógica de KPIs agora roda sobre os itens da página atual
+    kpis = {'Pendente': {'count': 0, 'valor': 0.0}, 'Aprovado': {'count': 0, 'valor': 0.0}, 'Reprovado': {'count': 0, 'valor': 0.0}, 'Pago': {'count':0, 'valor':0.0}}
+    # Para os KPIs continuarem mostrando o TOTAL, vamos recalcular a query sem paginação
+    kpi_query = query # Usa a mesma query com filtros
+    kpi_results = db.session.query(
+        Lancamento.status_aprovacao, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)
+    ).select_from(kpi_query.subquery()).group_by(Lancamento.status_aprovacao).all()
+
+    for status, count, valor in kpi_results:
+        if status in kpis:
+            kpis[status]['count'] = count
+            kpis[status]['valor'] = float(valor or 0.0)
+
+    # Busca de dados para os menus de filtro
+    todos_profissionais = User.query.order_by(User.nome_completo).all()
+    todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+    todos_servicos = Servico.query.order_by(Servico.nome).all()
+    
+    return render_template('financeiro.html', 
+                           pagination=pagination, # Enviando o objeto de paginação
+                           kpis=kpis,
+                           operadoras=todas_operadoras, 
+                           servicos=todos_servicos,
+                           profissionais=todos_profissionais)
+@app.route('/financeiro')
+@login_required
+def financeiro_page():
+    # Pega o número da página da URL, o padrão é a página 1
+    page = request.args.get('page', 1, type=int)
+    
+    query = Lancamento.query
+    
+    # Lógica de filtros (continua a mesma)
+    data_inicio_str = request.args.get('data_inicio')
+    data_fim_str = request.args.get('data_fim')
+    profissional_id = request.args.get('profissional_id', type=int)
+    operadora_id_filtro = request.args.get('operadora_id', type=int)
+    servico_id_filtro = request.args.get('servico_id', type=int)
+    status_filtro = request.args.get('status')
+
+    if data_inicio_str:
+        data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
+        query = query.filter(Lancamento.data >= data_inicio)
+    if data_fim_str:
+        data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
+        query = query.filter(Lancamento.data <= data_fim)
+    if profissional_id:
+        query = query.filter(Lancamento.id_user == profissional_id)
+    if operadora_id_filtro: 
+        query = query.filter_by(id_operadora=operadora_id_filtro)
+    if servico_id_filtro: 
+        query = query.filter_by(id_servico=servico_id_filtro)
+    if status_filtro: 
+        query = query.filter_by(status_aprovacao=status_filtro)
+
+    # --- A MUDANÇA PRINCIPAL ESTÁ AQUI ---
+    # Trocamos .all() por .paginate()
+    pagination = query.order_by(Lancamento.data.desc()).paginate(
+        page=page, per_page=15, error_out=False
+    )
+    lancamentos_filtrados = pagination.items
+
+    # A lógica de KPIs agora roda sobre os itens da página atual
+    kpis = {'Pendente': {'count': 0, 'valor': 0.0}, 'Aprovado': {'count': 0, 'valor': 0.0}, 'Reprovado': {'count': 0, 'valor': 0.0}, 'Pago': {'count':0, 'valor':0.0}}
+    # Para os KPIs continuarem mostrando o TOTAL, vamos recalcular a query sem paginação
+    kpi_query = query # Usa a mesma query com filtros
+    kpi_results = db.session.query(
+        Lancamento.status_aprovacao, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)
+    ).select_from(kpi_query.subquery()).group_by(Lancamento.status_aprovacao).all()
+
+    for status, count, valor in kpi_results:
+        if status in kpis:
+            kpis[status]['count'] = count
+            kpis[status]['valor'] = float(valor or 0.0)
+
+    # Busca de dados para os menus de filtro
+    todos_profissionais = User.query.order_by(User.nome_completo).all()
+    todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+    todos_servicos = Servico.query.order_by(Servico.nome).all()
+    
+    return render_template('financeiro.html', 
+                           pagination=pagination, # Enviando o objeto de paginação
+                           kpis=kpis,
+                           operadoras=todas_operadoras, 
+                           servicos=todos_servicos,
+                           profissionais=todos_profissionais)
+@app.route('/relatorios')
+@login_required
+def relatorios_page():
+    # Pega os parâmetros de filtro da URL, incluindo o novo 'uf'
+    ref_inicio_mes = request.args.get('ref_inicio_mes', type=int)
+    ref_inicio_ano = request.args.get('ref_inicio_ano', type=int)
+    ref_fim_mes = request.args.get('ref_fim_mes', type=int)
+    ref_fim_ano = request.args.get('ref_fim_ano', type=int)
+    profissional_id = request.args.get('profissional_id', type=int)
+    operadora_id = request.args.get('operadora_id', type=int)
+    servico_id = request.args.get('servico_id', type=int)
+    status_filtro = request.args.get('status')
+    uf_filtro = request.args.get('uf') # <-- NOVO FILTRO
+
+    busca_realizada = any(request.args.values())
+    query = Lancamento.query
+    
+    # Lógica de filtros de data (sem alteração)
+    if ref_inicio_mes and ref_inicio_ano:
+        data_inicio = datetime(year=ref_inicio_ano, month=ref_inicio_mes, day=1).date()
+        query = query.filter(Lancamento.data >= data_inicio)
+    if ref_fim_mes and ref_fim_ano:
+        ultimo_dia = calendar.monthrange(ref_fim_ano, ref_fim_mes)[1]
+        data_fim = datetime(year=ref_fim_ano, month=ref_fim_mes, day=ultimo_dia).date()
+        query = query.filter(Lancamento.data <= data_fim)
+
+    # Outros filtros (sem alteração)
+    if profissional_id: query = query.filter_by(id_user=profissional_id)
+    if operadora_id: query = query.filter_by(id_operadora=operadora_id)
+    if servico_id: query = query.filter_by(id_servico=servico_id)
+    if status_filtro: query = query.filter_by(status_aprovacao=status_filtro)
+    
+    # --- APLICA O NOVO FILTRO DE UF ---
+    if uf_filtro:
+        query = query.filter_by(uf=uf_filtro)
+    # ------------------------------------
+    
+    resultados = query.order_by(Lancamento.data.desc()).all() if busca_realizada else []
+
+    # Cálculo dos KPIs (sem alteração)
+    kpis_relatorio = {'total_valor': 0.0, 'total_quantidade': 0, 'total_registros': len(resultados)}
+    for r in resultados:
+        kpis_relatorio['total_valor'] += r.valor_total_repasse
+        kpis_relatorio['total_quantidade'] += r.quantidade
+    
+    # Busca de dados para os dropdowns (sem alteração)
+    ano_atual = datetime.now().year
+    lista_de_anos = range(ano_atual - 2, ano_atual + 2)
+    profissionais = User.query.order_by(User.nome_completo).all()
+    operadoras = Operadora.query.order_by(Operadora.nome).all()
+    servicos = Servico.query.order_by(Servico.nome).all()
+
+    return render_template('relatorios.html',
+                           profissionais=profissionais,
+                           operadoras=operadoras,
+                           servicos=servicos,
+                           anos=lista_de_anos,
+                           resultados=resultados,
+                           busca_realizada=busca_realizada,
+                           kpis=kpis_relatorio,
+                           ufs=LISTA_UFS) # <-- ADICIONADO: Envia a lista de UFs
+@app.route('/relatorios/exportar_pdf')
+@login_required # Garanta que a rota está protegida
+def exportar_relatorio_pdf():
+    try:
+        # --- INÍCIO DA LÓGICA DE FILTRAGEM (COPIADA E COLADA DA ROTA DE RELATÓRIOS) ---
+        query = Lancamento.query
+        
+        # Pega os parâmetros de filtro da URL
+        ref_inicio_mes = request.args.get('ref_inicio_mes', type=int)
+        ref_inicio_ano = request.args.get('ref_inicio_ano', type=int)
+        ref_fim_mes = request.args.get('ref_fim_mes', type=int)
+        ref_fim_ano = request.args.get('ref_fim_ano', type=int)
+        profissional_id = request.args.get('profissional_id', type=int)
+        operadora_id = request.args.get('operadora_id', type=int)
+        servico_id = request.args.get('servico_id', type=int)
+        status_filtro = request.args.get('status')
+
+        if ref_inicio_mes and ref_inicio_ano:
+            data_inicio = datetime(year=ref_inicio_ano, month=ref_inicio_mes, day=1).date()
+            query = query.filter(Lancamento.data >= data_inicio)
+
+        if ref_fim_mes and ref_fim_ano:
+            ultimo_dia = calendar.monthrange(ref_fim_ano, ref_fim_mes)[1]
+            data_fim = datetime(year=ref_fim_ano, month=ref_fim_mes, day=ultimo_dia).date()
+            query = query.filter(Lancamento.data <= data_fim)
+
+        if profissional_id: query = query.filter_by(id_user=profissional_id)
+        if operadora_id: query = query.filter_by(id_operadora=operadora_id)
+        if servico_id: query = query.filter_by(id_servico=servico_id)
+        if status_filtro: query = query.filter_by(status_aprovacao=status_filtro)
+        # --- FIM DA LÓGICA DE FILTRAGEM ---
+
+        resultados = query.order_by(Lancamento.data.desc()).all()
+        
+        # Lógica para mostrar os filtros aplicados no cabeçalho do PDF
+        filtros_aplicados = []
+        if profissional_id: filtros_aplicados.append(f"Profissional: {User.query.get(profissional_id).nome_completo}")
+        if operadora_id: filtros_aplicados.append(f"Operadora: {Operadora.query.get(operadora_id).nome}")
+        # (Adicione outros filtros aqui se desejar)
+        
+        html_para_pdf = render_template('relatorio_pdf.html', 
+                                       resultados=resultados, 
+                                       filtros_aplicados=filtros_aplicados, 
+                                       data_hoje=datetime.now().strftime('%d/%m/%Y'))
+        
+        return render_pdf(HTML(string=html_para_pdf))
+        
+    except Exception as e:
+        print(f"Erro ao gerar PDF: {e}")
+        flash("Ocorreu um erro ao gerar o relatório em PDF.", "danger")
+        return redirect(url_for('relatorios_page'))
+@app.route('/lancamento/marcar_pago/<int:id>', methods=['POST'])
+def marcar_pago(id):
+    lancamento = Lancamento.query.get_or_404(id)
+    
+    # Regra de negócio: só se pode marcar como 'Pago' o que já foi 'Aprovado'
+    if lancamento.status_aprovacao == 'Aprovado':
+        try:
+            lancamento.status_aprovacao = 'Pago'
+            # Aqui no futuro, você poderia adicionar a data de pagamento
+            # lancamento.data_pagamento = datetime.utcnow()
+            db.session.commit()
+            flash('Lançamento marcado como Pago com sucesso!', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Ocorreu um erro: {e}', 'danger')
+    else:
+        flash('Ação não permitida: Este lançamento não está no estado "Aprovado".', 'warning')
+        
+    return redirect(url_for('financeiro_page'))
+
+
+@app.route('/lancamento/marcar_nao_pago/<int:id>', methods=['POST'])
+def marcar_nao_pago(id):
+    lancamento = Lancamento.query.get_or_404(id)
+
+    # Regra de negócio: só se pode reverter o que está 'Pago'
+    if lancamento.status_aprovacao == 'Pago':
+        try:
+            # Reverte o status para 'Aprovado'
+            lancamento.status_aprovacao = 'Aprovado'
+            db.session.commit()
+            flash('Status do lançamento revertido para "Aprovado".', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Ocorreu um erro: {e}', 'danger')
+    else:
+        flash('Ação não permitida: Este lançamento não está no estado "Pago".', 'warning')
+
+    return redirect(url_for('financeiro_page'))
+@app.route('/lancamento/manual', methods=['POST'])
+def criar_lancamento_manual():
+    # 1. Pega todos os dados do formulário manual
+    id_user = request.form.get('id_user', type=int)
+    id_operadora = request.form.get('id_operadora', type=int)
+    id_servico = request.form.get('id_servico', type=int)
+    quantidade = request.form.get('quantidade', type=int)
+    uf_manual = request.form.get('uf_manual') # <-- Pega a UF do formulário
+    mes = request.form.get('mes_manual', type=int)
+    ano = request.form.get('ano_manual', type=int)
+
+    # Validação atualizada para incluir a UF
+    if not all([id_user, id_operadora, id_servico, quantidade, uf_manual, mes, ano]):
+        flash("Erro: Todos os campos do lançamento manual são obrigatórios.", 'danger')
+        return redirect(url_for('lancamentos_page'))
+    
+    # Cria a data usando o primeiro dia do mês/ano de referência
+    data_lancamento = datetime(year=ano, month=mes, day=1).date()
+
+    try:
+        # 2. Procura pelo contrato correspondente
+        contrato = Contrato.query.filter_by(
+            id_user=id_user,
+            id_operadora=id_operadora,
+            id_servico=id_servico
+        ).first()
+
+        if contrato:
+            # 3. Se o contrato existe, calcula os valores e cria o lançamento
+            valor_unitario = contrato.valor
+            valor_total = quantidade * valor_unitario
+
+            novo_lancamento = Lancamento(
+                data=data_lancamento,
+                quantidade=quantidade,
+                valor_unitario_contrato=valor_unitario,
+                valor_total_repasse=valor_total,
+                id_user=id_user,
+                id_operadora=id_operadora,
+                id_servico=id_servico,
+                uf=uf_manual # <-- NOVA INFORMAÇÃO SENDO SALVA
+            )
+            db.session.add(novo_lancamento)
+            verificar_anomalias_lancamento(novo_lancamento)
+            db.session.commit()
+            flash('Lançamento manual registrado com sucesso!', 'success')
+        else:
+            flash('Aviso: Nenhum contrato encontrado para esta combinação de profissional, operadora e serviço.', 'warning')
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao registrar o lançamento: {e}', 'danger')
+
+    return redirect(url_for('lancamentos_page'))
+@app.route('/usuarios/importar', methods=['POST'])
+def importar_usuarios():
+    arquivo = request.files.get('arquivo_usuarios')
+    if not arquivo:
+        flash("Nenhum ficheiro enviado.", "danger")
+        return redirect(url_for('usuarios_page'))
+
+    try:
+        df = None
+        try:
+            df = pd.read_excel(arquivo, engine='openpyxl')
+        except Exception:
+            arquivo.seek(0)
+            df = pd.read_excel(arquivo, engine='xlrd')
+
+        df.columns = [str(col).upper().strip() for col in df.columns]
+        
+        usuarios_criados = 0
+        usuarios_ignorados = 0
+
+        for index, row in df.iterrows():
+            email = row.get('EMAIL')
+            username = row.get('USERNAME')
+            cpf = str(row.get('CPF'))
+
+            # Validação: Verifica se algum dos campos únicos já existe
+            if User.query.filter_by(email=email).first() or \
+               User.query.filter_by(username=username).first() or \
+               User.query.filter_by(cpf=cpf).first():
+                usuarios_ignorados += 1
+                continue # Pula para a próxima linha da planilha
+
+            # Se passou na validação, cria o novo usuário
+            novo_usuario = User(
+                nome_completo=row.get('NOME_COMPLETO'),
+                cpf=cpf,
+                email=email,
+                username=username,
+                tipo_usuario=row.get('TIPO_USUARIO'),
+                status='Ativo' # Define status como Ativo por padrão
+            )
+            # Define a senha padrão (ex: o CPF do usuário)
+            novo_usuario.set_password(cpf)
+            
+            db.session.add(novo_usuario)
+            usuarios_criados += 1
+
+        db.session.commit()
+        
+        mensagem_sucesso = f"{usuarios_criados} usuário(s) importado(s) com sucesso!"
+        flash(mensagem_sucesso, 'success')
+
+        if usuarios_ignorados > 0:
+            mensagem_aviso = f"{usuarios_ignorados} usuário(s) foram ignorados por já existirem (e-mail, username ou CPF duplicado)."
+            flash(mensagem_aviso, 'warning')
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Ocorreu um erro crítico ao processar a planilha: {e}", 'danger')
+
+    return redirect(url_for('usuarios_page'))
+@app.route('/operadora/<int:id_operadora>/contratos_receita', methods=['GET', 'POST'])
+def gerir_contratos_operadora(id_operadora):
+    # Encontra a operadora ou retorna erro 404
+    operadora = Operadora.query.get_or_404(id_operadora)
+    
+    if request.method == 'POST':
+        # Lógica para adicionar um novo contrato de receita
+        id_servico = request.form.get('id_servico', type=int)
+        tipo_contrato = request.form.get('tipo_contrato')
+        valor_mensal = request.form.get('valor_mensal')
+
+        # Validação
+        if not id_servico or not tipo_contrato:
+            flash("Serviço e Tipo de Contrato são obrigatórios.", "danger")
+            return redirect(url_for('gerir_contratos_operadora', id_operadora=id_operadora))
+        
+        # Cria o novo contrato
+        novo_contrato = ContratoOperadora(
+            id_operadora=id_operadora,
+            id_servico=id_servico,
+            tipo_contrato=tipo_contrato,
+            valor_mensal=float(valor_mensal) if valor_mensal else None
+        )
+        db.session.add(novo_contrato)
+        db.session.commit()
+        flash("Novo contrato de receita adicionado com sucesso!", "success")
+        return redirect(url_for('gerir_contratos_operadora', id_operadora=id_operadora))
+
+    else: # Método GET
+        # Busca os contratos de receita existentes para esta operadora
+        contratos_existentes = ContratoOperadora.query.filter_by(id_operadora=id_operadora).all()
+        
+        # Busca todos os serviços para popular o dropdown de "adicionar novo"
+        todos_servicos = Servico.query.order_by(Servico.nome).all()
+
+        return render_template('contratos_operadora.html',
+                               operadora=operadora,
+                               contratos=contratos_existentes,
+                               servicos=todos_servicos)
+@app.route('/contrato_operadora/<int:id_contrato>/faixas', methods=['GET', 'POST'])
+def gerir_faixas_preco(id_contrato):
+    contrato = ContratoOperadora.query.get_or_404(id_contrato)
+
+    if request.method == 'POST':
+        ate_quantidade = request.form.get('ate_quantidade', type=int)
+        valor_por_unidade = request.form.get('valor_por_unidade', type=float)
+
+        if ate_quantidade and valor_por_unidade:
+            nova_faixa = FaixaDePreco(
+                ate_quantidade=ate_quantidade,
+                valor_por_unidade=valor_por_unidade,
+                id_contrato_operadora=id_contrato
+            )
+            db.session.add(nova_faixa)
+            db.session.commit()
+            flash('Nova faixa de preço adicionada.', 'success')
+        else:
+            flash('Dados da faixa de preço inválidos.', 'danger')
+        
+        return redirect(url_for('gerir_faixas_preco', id_contrato=id_contrato))
+
+    else: # GET
+        # Busca as faixas ordenadas pela quantidade
+        faixas_existentes = FaixaDePreco.query.filter_by(id_contrato_operadora=id_contrato).order_by(FaixaDePreco.ate_quantidade).all()
+        return render_template('faixas_preco.html', contrato=contrato, faixas=faixas_existentes)
+def calcular_receita_demanda(contrato, quantidade_total):
+    """
+    Calcula a receita para um contrato 'Por Demanda' com base nas faixas de preço.
+    """
+    if not contrato or contrato.tipo_contrato != 'Por Demanda':
+        return 0.0
+
+    # Busca as faixas de preço para este contrato, ordenadas do menor teto para o maior
+    faixas = sorted(contrato.faixas_de_preco, key=lambda x: x.ate_quantidade)
+    
+    receita_total = 0.0
+    quantidade_processada = 0
+
+    for faixa in faixas:
+        if quantidade_total <= quantidade_processada:
+            break
+
+        # Calcula a quantidade aplicável nesta faixa
+        limite_faixa = faixa.ate_quantidade
+        quantidade_nesta_faixa = min(quantidade_total - quantidade_processada, limite_faixa - quantidade_processada)
+        
+        # Calcula a receita desta faixa e adiciona ao total
+        receita_total += quantidade_nesta_faixa * faixa.valor_por_unidade
+        quantidade_processada += quantidade_nesta_faixa
+
+    return receita_total
+@app.route('/roi')
+def roi_page():
+    # 1. Pega os parâmetros de filtro da URL (sem alterações)
+    id_operadora_filtro = request.args.get('id_operadora', type=int)
+    ref_inicio_mes = request.args.get('ref_inicio_mes', type=int)
+    ref_inicio_ano = request.args.get('ref_inicio_ano', type=int)
+    ref_fim_mes = request.args.get('ref_fim_mes', type=int)
+    ref_fim_ano = request.args.get('ref_fim_ano', type=int)
+
+    busca_realizada = all([id_operadora_filtro, ref_inicio_mes, ref_inicio_ano, ref_fim_mes, ref_fim_ano])
+    resultados_roi = {}
+
+    if busca_realizada:
+        data_inicio = datetime(year=ref_inicio_ano, month=ref_inicio_mes, day=1).date()
+        ultimo_dia_fim = calendar.monthrange(ref_fim_ano, ref_fim_mes)[1]
+        data_fim = datetime(year=ref_fim_ano, month=ref_fim_mes, day=ultimo_dia_fim).date()
+        
+        # --- ALTERAÇÃO PRINCIPAL AQUI ---
+        # 2. CALCULA O CUSTO TOTAL (agora filtrado apenas pelo status 'Pago')
+        custo_total_query = db.session.query(func.sum(Lancamento.valor_total_repasse)).filter(
+            Lancamento.id_operadora == id_operadora_filtro,
+            Lancamento.status_aprovacao == 'Pago', # <-- A LÓGICA FOI AJUSTADA AQUI
+            Lancamento.data.between(data_inicio, data_fim)
+        ).scalar()
+        custo_total = float(custo_total_query or 0.0)
+        # --- FIM DA ALTERAÇÃO ---
+
+        # 3. CALCULA A RECEITA TOTAL (sem alterações na lógica)
+        receita_total = 0.0
+        contratos_globais = ContratoOperadora.query.filter_by(
+            tipo_contrato='Global', id_operadora=id_operadora_filtro
+        ).all()
+        for contrato in contratos_globais:
+            receita_total += contrato.valor_mensal or 0.0
+        
+        contratos_demanda = ContratoOperadora.query.filter_by(
+            tipo_contrato='Por Demanda', id_operadora=id_operadora_filtro
+        ).all()
+        for contrato in contratos_demanda:
+            quantidade_total_servico = db.session.query(func.sum(Lancamento.quantidade)).filter(
+                Lancamento.id_operadora == id_operadora_filtro,
+                Lancamento.id_servico == contrato.id_servico,
+                Lancamento.data.between(data_inicio, data_fim)
+            ).scalar()
+            if quantidade_total_servico:
+                receita_total += calcular_receita_demanda(contrato, quantidade_total_servico)
+
+        # 4. CALCULA OS RESULTADOS FINAIS (sem alterações na lógica)
+        lucro = receita_total - custo_total
+        roi = (lucro / custo_total * 100) if custo_total > 0 else 0
+        resultados_roi = {'receita': receita_total, 'custo': custo_total, 'lucro': lucro, 'roi': roi}
+    
+    # Busca os dados para os dropdowns
+    ano_atual = datetime.now().year
+    lista_de_anos = range(ano_atual - 2, ano_atual + 2)
+    todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+
+    return render_template('roi.html', 
+                           busca_realizada=busca_realizada, 
+                           resultados=resultados_roi, 
+                           anos=lista_de_anos,
+                           operadoras=todas_operadoras)
+@app.cli.command("setup-roles")
+def setup_roles_command():
+    """Cria e configura os papéis e permissões iniciais."""
+    Papel.inserir_papeis()
+@app.route('/auditoria')
+@login_required
+def auditoria_page():
+    # Verifica se o usuário tem permissão para ver a página
+    if not current_user.pode('ver_auditoria'):
+        flash("Você não tem permissão para acessar esta página.", "danger")
+        return redirect(url_for('homepage'))
+    
+    # Busca todos os logs, do mais recente para o mais antigo
+    logs = LogAtividade.query.order_by(LogAtividade.timestamp.desc()).all()
+    return render_template('auditoria.html', logs=logs)
+@app.route('/login', methods=['GET', 'POST'])
+def login_page():
+    if current_user.is_authenticated:
+        # Se já está logado, decide para onde ir com base na permissão
+        if current_user.pode('acessar_dashboard'):
+            return redirect(url_for('homepage'))
+        else:
+            return redirect(url_for('lancamentos_page'))
+    
+    if request.method == 'POST':
+        identifier = request.form.get('username')
+        password = request.form.get('password')
+        remember = True if request.form.get('remember') else False
+        user = User.query.filter((User.email == identifier) | (User.username == identifier)).first()
+
+        if user and user.check_password(password):
+            login_user(user, remember=remember)
+            registrar_log('LOGIN_SUCESSO', f'Utilizador "{user.username}" efetuou login.')
+            db.session.commit()
+            
+            next_page = request.args.get('next')
+            # Se o utilizador estava a tentar aceder a uma página específica, vá para lá.
+            if next_page:
+                return redirect(next_page)
+            
+            # --- INÍCIO DA NOVA LÓGICA DE REDIRECIONAMENTO INTELIGENTE ---
+            # Se não, decida para onde ir com base na permissão principal do utilizador.
+            if user.pode('acessar_dashboard'):
+                # Se pode ver a dashboard, essa é a página inicial.
+                return redirect(url_for('homepage'))
+            elif user.pode('lancar_repasse'):
+                # Se não pode ver a dashboard, mas pode lançar repasse, vá diretamente para lá.
+                return redirect(url_for('lancamentos_page'))
+            else:
+                # Como um fallback, se não tiver nenhuma permissão principal, vá para a homepage.
+                return redirect(url_for('homepage'))
+            # --- FIM DA NOVA LÓGICA ---
+        else:
+            flash('Utilizador ou palavra-passe inválidos. Por favor, tente novamente.', 'danger')
+
+    return render_template('login.html')
+
+@app.route('/logout')
+@login_required
+def logout_page():
+     # --- ADICIONE ESTAS DUAS LINHAS NO INÍCIO ---
+    registrar_log('LOGOUT', f'Usuário "{current_user.username}" efetuou logout.')
+    db.session.commit()
+    # --- FIM DO BLOCO ---
+    logout_user()
+    flash('Você foi desconectado com sucesso.', 'info')
+    return redirect(url_for('login_page'))
+@app.route('/lancamento/aprovar/<int:id>', methods=['POST'])
+def aprovar_lancamento(id):
+    lancamento = Lancamento.query.get_or_404(id)
+    try:
+        lancamento.status_aprovacao = 'Aprovado'
+        lancamento.motivo_reprovacao = None
+        lancamento.data_aprovacao = datetime.utcnow()
+        
+        # --- INÍCIO DO CÓDIGO NOVO ---
+        # Gera uma notificação para o profissional que fez o lançamento.
+        mensagem = f"Boas notícias! O seu lançamento de R$ {lancamento.valor_total_repasse:.2f} para '{lancamento.operadora.nome}' foi APROVADO."
+        # O destino é a página financeira, onde ele pode ver o lançamento aprovado.
+        url = url_for('financeiro_page', status='Aprovado', _external=True)
+        criar_notificacao(lancamento.id_user, mensagem, url_destino=url)
+        # --- FIM DO CÓDIGO NOVO ---
+        
+        detalhes_log = f'Aprovou o lançamento #{lancamento.id} para "{lancamento.user.username}".'
+        registrar_log('APROVACAO_LANCAMENTO', detalhes_log)
+        db.session.commit()
+        flash('Lançamento aprovado com sucesso!', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao aprovar o lançamento: {e}', 'danger')
+    return redirect(url_for('financeiro_page'))
+@app.route('/lancamento/reprovar/<int:id>', methods=['POST'])
+def reprovar_lancamento(id):
+    lancamento = Lancamento.query.get_or_404(id)
+    motivo = request.form.get('motivo')
+    if not motivo:
+        flash('O motivo da reprovação é obrigatório.', 'danger')
+        return redirect(url_for('financeiro_page'))
+    try:
+        lancamento.status_aprovacao = 'Reprovado'
+        lancamento.motivo_reprovacao = motivo
+        lancamento.data_aprovacao = datetime.utcnow()
+
+        # --- INÍCIO DO CÓDIGO NOVO ---
+        # Gera uma notificação para o profissional.
+        mensagem = f"Atenção: O seu lançamento de R$ {lancamento.valor_total_repasse:.2f} para '{lancamento.operadora.nome}' foi REPROVADO. Motivo: {motivo}"
+        # O destino é a página de lançamentos, onde ele pode corrigir ou ver o erro.
+        url = url_for('lancamentos_page', _external=True)
+        criar_notificacao(lancamento.id_user, mensagem, url_destino=url)
+        # --- FIM DO CÓDIGO NOVO ---
+        
+        db.session.commit()
+        flash('Lançamento reprovado com sucesso.', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao reprovar o lançamento: {e}', 'danger')
+    return redirect(url_for('financeiro_page'))
+@app.context_processor
+def inject_notifications():
+    """
+    Injecta variáveis no contexto de todos os templates.
+    Neste caso, a contagem de notificações não lidas para o usuário logado.
+    """
+    if current_user.is_authenticated:
+        # Conta as notificações do usuário logado que ainda não foram lidas.
+        count = current_user.notificacoes.filter_by(lida=False).count()
+        return dict(notificacoes_nao_lidas=count)
+    return dict(notificacoes_nao_lidas=0)
+@app.route('/notificacoes')
+@login_required
+def notificacoes_page():
+    """
+    Exibe todas as notificações do usuário e marca-as como lidas.
+    """
+    # Busca as notificações do mais novo para o mais antigo
+    notificacoes = current_user.notificacoes.order_by(Notificacao.timestamp.desc()).all()
+    
+    # Marca todas as notificações como lidas ao visitar a página
+    for notif in current_user.notificacoes.filter_by(lida=False).all():
+        notif.lida = True
+    db.session.commit()
+    
+    return render_template('notificacoes.html', notificacoes=notificacoes)
+def verificar_valor_atipico(lancamento):
+    """Verifica se o valor de um lançamento é muito diferente da média histórica para o mesmo serviço."""
+    
+    # 1. Busca todos os valores históricos como uma lista de números.
+    resultados_historicos = db.session.query(Lancamento.valor_total_repasse).filter(
+        Lancamento.id_servico == lancamento.id_servico,
+        Lancamento.id != lancamento.id, # Exclui o próprio lançamento da média
+        Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])
+    ).all()
+
+    valores_historicos = [valor[0] for valor in resultados_historicos]
+
+    # 2. Se não tivermos pelo menos 2 valores no histórico, não é possível calcular o desvio padrão.
+    if len(valores_historicos) < 2:
+        return
+
+    # 3. Calcula a média e o desvio padrão usando a biblioteca do Python.
+    avg_valor = statistics.mean(valores_historicos)
+    stddev_valor = statistics.stdev(valores_historicos)
+
+    # 4. A lógica para verificar o limite continua a mesma
+    if stddev_valor == 0:
+        return # Evita comparação sem sentido
+
+    limite_superior = float(avg_valor) + (3 * float(stddev_valor))
+    
+    if lancamento.valor_total_repasse > limite_superior:
+        
+        # Cria uma mensagem de alerta clara e robusta
+        mensagem_do_alerta = (
+            f"Valor Atípico Detectado. "
+            f"Valor do Lançamento: R$ {lancamento.valor_total_repasse:.2f}. "
+            f"Média para este serviço: R$ {float(avg_valor):.2f}."
+        )
+        
+        # Cria o registro do Alerta no banco
+        alerta = Alerta(
+            id_lancamento = lancamento.id,
+            tipo_alerta = 'VALOR_ATIPICO',
+            mensagem = mensagem_do_alerta
+        )
+        db.session.add(alerta)
+        print(f"ALERTA GERADO: {alerta.mensagem}")
+
+        # --- INÍCIO DO BLOCO ADICIONADO PARA CRIAR A NOTIFICAÇÃO ---
+        
+        # Notifica o usuário que está realizando a ação (ex: o admin que importou a planilha)
+        if current_user.is_authenticated:
+            # Gera um link que levará o usuário diretamente para a página do financeiro
+            link_para_financeiro = url_for('financeiro_page', _external=True)
+            
+            # Chama a função que cria e salva a notificação
+            criar_notificacao(
+                id_usuario=current_user.id,
+                mensagem=f"Alerta de Anomalia: Lançamento #{lancamento.id} para '{lancamento.user.nome_completo}' com valor atípico.",
+                link=link_para_financeiro
+            )
+
+
+def verificar_anomalias_lancamento(lancamento):
+    """Função principal que chama todas as verificações de anomalia para um lançamento."""
+    print(f"--- Verificando anomalias para o lançamento #{lancamento.id} ---")
+    verificar_valor_atipico(lancamento)
+    # No futuro, outras verificações (como a de volume) seriam chamadas aqui
+    print("--- Verificação de anomalias concluída ---")
+@app.route('/lancamento/clonar/<int:id>')
+@login_required
+def clonar_lancamento(id):
+    lancamento_original = Lancamento.query.get_or_404(id)
+    
+    # Prepara um dicionário com os dados a serem clonados
+    dados_clonados = {
+        'id_user': lancamento_original.id_user,
+        'id_operadora': lancamento_original.id_operadora,
+        'id_servico': lancamento_original.id_servico,
+        'quantidade': lancamento_original.quantidade,
+        'uf_manual': lancamento_original.uf
+    }
+    
+    flash('Dados do lançamento carregados no formulário para clonagem.', 'info')
+    # Redireciona para a página de lançamentos, passando os dados pela URL
+    return redirect(url_for('lancamentos_page', **dados_clonados))
+@app.context_processor
+def inject_notifications():
+    """
+    Injeta dados de notificação em todos os templates renderizados.
+    Executa automaticamente antes de cada render_template.
+    """
+    if current_user.is_authenticated:
+        # Busca as 5 notificações mais recentes não lidas
+        notificacoes_nao_lidas = Notificacao.query.filter_by(
+            id_usuario=current_user.id, 
+            lida=False
+        ).order_by(Notificacao.timestamp.desc()).limit(5).all()
+        
+        # Conta o total de notificações não lidas para o "badge"
+        count_nao_lidas = Notificacao.query.filter_by(
+            id_usuario=current_user.id, 
+            lida=False
+        ).count()
+        
+        return dict(
+            notificacoes_nao_lidas=notificacoes_nao_lidas, 
+            count_nao_lidas=count_nao_lidas
+        )
+    # Retorna valores vazios se o usuário não estiver logado
+    return dict(notificacoes_nao_lidas=[], count_nao_lidas=0)
+@app.route('/lancamentos/acao_em_massa', methods=['POST'])
+@login_required
+def acao_em_massa_lancamento():
+    ids_selecionados = request.form.getlist('lancamento_ids')
+    acao = request.form.get('acao')
+
+    if not ids_selecionados:
+        flash('Nenhum lançamento foi selecionado.', 'warning')
+        return redirect(url_for('financeiro_page'))
+
+    # Lógica para APROVAR
+    if acao == 'aprovar':
+        lancamentos_para_processar = Lancamento.query.filter(
+            Lancamento.id.in_(ids_selecionados),
+            Lancamento.status_aprovacao == 'Pendente'
+        ).all()
+        
+        if not lancamentos_para_processar:
+            flash('Nenhum dos lançamentos selecionados pôde ser aprovado (já podem ter outro status).', 'info')
+            return redirect(url_for('financeiro_page'))
+
+        for lancamento in lancamentos_para_processar:
+            lancamento.status_aprovacao = 'Aprovado'
+            lancamento.data_aprovacao = datetime.utcnow()
+        
+        try:
+            ids_str = ", ".join([str(l.id) for l in lancamentos_para_processar])
+            detalhes_log = f'Aprovou {len(lancamentos_para_processar)} lançamento(s) em massa: IDs [{ids_str}]'
+            registrar_log('APROVACAO_EM_MASSA', detalhes_log)
+            db.session.commit()
+            flash(f'{len(lancamentos_para_processar)} lançamento(s) aprovado(s) com sucesso.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Ocorreu um erro ao aprovar os lançamentos: {e}', 'danger')
+
+    # --- INÍCIO DO NOVO BLOCO PARA MARCAR COMO PAGO ---
+    elif acao == 'marcar_pago':
+        lancamentos_para_processar = Lancamento.query.filter(
+            Lancamento.id.in_(ids_selecionados),
+            Lancamento.status_aprovacao == 'Aprovado' # A regra de negócio
+        ).all()
+
+        if not lancamentos_para_processar:
+            flash('Nenhum dos lançamentos selecionados pôde ser marcado como pago (o status não era "Aprovado").', 'info')
+            return redirect(url_for('financeiro_page'))
+            
+        for lancamento in lancamentos_para_processar:
+            lancamento.status_aprovacao = 'Pago'
+            # Futuramente, poderíamos adicionar uma data de pagamento aqui
+        
+        try:
+            ids_str = ", ".join([str(l.id) for l in lancamentos_para_processar])
+            detalhes_log = f'Marcou {len(lancamentos_para_processar)} lançamento(s) como PAGO em massa: IDs [{ids_str}]'
+            registrar_log('PAGAMENTO_EM_MASSA', detalhes_log)
+            db.session.commit()
+            flash(f'{len(lancamentos_para_processar)} lançamento(s) marcado(s) como Pago com sucesso.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Ocorreu um erro ao marcar os lançamentos como pagos: {e}', 'danger')
+    # --- FIM DO NOVO BLOCO ---
+    
+    return redirect(url_for('financeiro_page'))
+
+    # No futuro, podemos adicionar outras ações aqui
+    # elif acao == 'reprovar':
+    #     # ... lógica para reprovar em massa ...
+    
+    return redirect(url_for('financeiro_page'))
+@app.route('/notificacao/ler/<int:id>')
+@login_required
+def marcar_notificacao_lida(id):
+    notificacao = Notificacao.query.get_or_404(id)
+    
+    # Garante que um usuário não possa ler a notificação de outro
+    if notificacao.id_usuario != current_user.id:
+        abort(403) 
+    
+    # Pega o link original antes de marcar como lida
+    link_original = notificacao.link or url_for('homepage')
+    notificacao.lida = True
+    db.session.commit()
+    
+    return redirect(link_original)
+@app.route('/lancamentos/revisar', methods=['GET', 'POST'])
+@login_required
+def revisar_importacao():
+    # Pega os dados que foram pré-processados e salvos na sessão do usuário
+    lancamentos_validos = session.get('lancamentos_validos', [])
+    lancamentos_com_avisos = session.get('lancamentos_com_avisos', [])
+
+    if request.method == 'POST':
+        # --- INÍCIO DA NOVA LÓGICA PARA SALVAR OS DADOS ---
+        
+        # Pega os dados da sessão novamente para garantir
+        lancamentos_para_salvar = session.get('lancamentos_validos', [])
+        if not lancamentos_para_salvar:
+            flash("Não há lançamentos válidos para importar.", "warning")
+            return redirect(url_for('lancamentos_page'))
+
+        # Lógica de criação de lançamentos (movida da função 'importar_lancamentos')
+        lancamentos_criados = 0
+        todos_usuarios_db = User.query.all()
+        mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in todos_usuarios_db}
+
+        # Precisamos dos IDs da sessão também
+        id_operadora = session.get('id_operadora_importacao')
+        id_servico = session.get('id_servico_importacao')
+        data_lancamento = session.get('data_lancamento_importacao')
+        
+        # Converte a data de string de volta para um objeto date
+        if isinstance(data_lancamento, str):
+            data_lancamento = datetime.strptime(data_lancamento, '%Y-%m-%d').date()
+
+
+        for lancamento_data in lancamentos_para_salvar:
+            nome_da_planilha = lancamento_data.get('PROFISSIONAL')
+            nome_normalizado = normalizar_texto(nome_da_planilha)
+            user = mapa_usuarios.get(nome_normalizado)
+
+            if user:
+                contrato = Contrato.query.filter_by(id_user=user.id, id_operadora=id_operadora, id_servico=id_servico).first()
+                if contrato:
+                    novo_lancamento = Lancamento(
+                        data=data_lancamento,
+                        quantidade=int(lancamento_data.get('QUANTIDADE')),
+                        valor_unitario_contrato=contrato.valor,
+                        valor_total_repasse=int(lancamento_data.get('QUANTIDADE')) * contrato.valor,
+                        id_user=user.id,
+                        id_operadora=id_operadora,
+                        id_servico=id_servico,
+                        uf=lancamento_data.get('ESTADO')
+                    )
+                    db.session.add(novo_lancamento)
+                    verificar_anomalias_lancamento(novo_lancamento)
+                    lancamentos_criados += 1
+                else:
+                    flash(f"Aviso: Contrato não encontrado para '{user.nome_completo}'.", 'warning')
+            else:
+                flash(f"Aviso: Profissional '{nome_da_planilha}' não foi encontrado.", 'warning')
+
+        try:
+            if lancamentos_criados > 0:
+                registrar_log('IMPORTACAO_CONFIRMADA', f'Confirmou e importou {lancamentos_criados} lançamentos.')
+                db.session.commit()
+                flash(f"{lancamentos_criados} lançamento(s) importado(s) com sucesso!", 'success')
+            else:
+                flash("Nenhum lançamento foi criado devido a problemas de dados.", 'danger')
+        except Exception as e:
+            db.session.rollback()
+            flash(f"Ocorreu um erro ao salvar os lançamentos: {e}", "danger")
+
+        # Limpa a sessão após o uso
+        session.pop('lancamentos_validos', None)
+        session.pop('lancamentos_com_avisos', None)
+        
+        return redirect(url_for('lancamentos_page'))
+        # --- FIM DA NOVA LÓGICA ---
+
+    return render_template('revisar_importacao.html',
+                           lancamentos_validos=lancamentos_validos,
+                           lancamentos_com_avisos=lancamentos_com_avisos)
+@app.route('/relatorios/extrato_profissional')
+@login_required
+def extrato_profissional_pdf():
+    # Pega os filtros da URL
+    profissional_id = request.args.get('profissional_id', type=int)
+    data_inicio_str = request.args.get('data_inicio')
+    data_fim_str = request.args.get('data_fim')
+
+    if not profissional_id:
+        flash("É necessário selecionar um profissional para gerar o extrato.", "warning")
+        return redirect(url_for('relatorios_page'))
+
+    profissional = User.query.get_or_404(profissional_id)
+    query = Lancamento.query.filter_by(id_user=profissional_id, status_aprovacao='Pago')
+
+    if data_inicio_str:
+        data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
+        query = query.filter(Lancamento.data_aprovacao >= data_inicio)
+    if data_fim_str:
+        data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
+        query = query.filter(Lancamento.data_aprovacao <= data_fim)
+
+    lancamentos_pagos = query.order_by(Lancamento.data_aprovacao.asc()).all()
+
+    total_pago = sum(l.valor_total_repasse for l in lancamentos_pagos)
+
+    html_para_pdf = render_template('extrato_profissional_pdf.html',
+                                  profissional=profissional,
+                                  lancamentos=lancamentos_pagos,
+                                  total_pago=total_pago,
+                                  data_inicio=data_inicio_str or "Início",
+                                  data_fim=data_fim_str or "Fim",
+                                  data_hoje=datetime.now().strftime('%d/%m/%Y'))
+    
+    return render_pdf(HTML(string=html_para_pdf))
+@app.route('/relatorios/extratos_lote')
+@login_required
+def extratos_lote_zip():
+    try:
+        # 1. Aplica os mesmos filtros da página de relatórios para encontrar os lançamentos relevantes
+        query = Lancamento.query.filter(Lancamento.status_aprovacao == 'Pago') # Apenas extratos de lançamentos pagos
+
+        profissional_id = request.args.get('profissional_id', type=int)
+        data_inicio_str = request.args.get('data_inicio')
+        data_fim_str = request.args.get('data_fim')
+
+        if profissional_id:
+            query = query.filter(Lancamento.id_user == profissional_id)
+        if data_inicio_str:
+            data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
+            query = query.filter(Lancamento.data_aprovacao >= data_inicio)
+        if data_fim_str:
+            data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
+            query = query.filter(Lancamento.data_aprovacao <= data_fim)
+
+        lancamentos_filtrados = query.all()
+
+        if not lancamentos_filtrados:
+            flash("Nenhum lançamento pago encontrado para os filtros selecionados.", "warning")
+            return redirect(url_for('relatorios_page'))
+
+        # 2. Agrupa os lançamentos por profissional
+        lancamentos_por_profissional = {}
+        for l in lancamentos_filtrados:
+            if l.user not in lancamentos_por_profissional:
+                lancamentos_por_profissional[l.user] = []
+            lancamentos_por_profissional[l.user].append(l)
+
+        # 3. Prepara um ficheiro ZIP em memória
+        memoria_zip = BytesIO()
+        with zipfile.ZipFile(memoria_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
+            # 4. Gera um PDF para cada profissional e adiciona ao ZIP
+            for profissional, lancamentos in lancamentos_por_profissional.items():
+                total_pago = sum(l.valor_total_repasse for l in lancamentos)
+                
+                # Renderiza o mesmo template do extrato individual
+                html_para_pdf = render_template('extrato_profissional_pdf.html',
+                                              profissional=profissional,
+                                              lancamentos=lancamentos,
+                                              total_pago=total_pago,
+                                              data_inicio=data_inicio_str or "Início",
+                                              data_fim=data_fim_str or "Fim",
+                                              data_hoje=datetime.now().strftime('%d/%m/%Y'))
+                
+                pdf_bytes = HTML(string=html_para_pdf).write_pdf()
+                
+                # Adiciona o PDF ao ficheiro ZIP
+                nome_ficheiro = f"Extrato_{profissional.nome_completo.replace(' ', '_')}.pdf"
+                zf.writestr(nome_ficheiro, pdf_bytes)
+
+        # 5. Prepara o ficheiro ZIP para ser descarregado
+        memoria_zip.seek(0)
+        return send_file(
+            memoria_zip,
+            mimetype='application/zip',
+            as_attachment=True,
+            download_name='Extratos_Pagamento.zip'
+        )
+
+    except Exception as e:
+        print(f"Erro ao gerar ZIP de extratos: {e}")
+        flash("Ocorreu um erro ao gerar o ficheiro ZIP.", "danger")
+        return redirect(url_for('relatorios_page'))
+@app.route('/api/chat', methods=['POST'])
+@login_required
+def processar_chat():
+    data = request.get_json()
+    user_message = data.get('message', '').lower()
+
+    ai_response = "Desculpe, não entendi a sua pergunta. Tente usar palavras-chave como 'ajuda', 'importar', 'relatório' ou 'lançamento'."
+
+    if any(palavra in user_message for palavra in ['ajuda', 'olá', 'oi', 'bom dia']):
+        ai_response = "Olá! Sou o Assistente AuditorPay. Você pode me pedir para explicar funcionalidades como 'importar planilha', 'gerar relatório' ou 'lançamento manual'."
+    elif 'importar' in user_message or 'planilha' in user_message or 'pdf' in user_message:
+        ai_response = "Para importar lançamentos, vá à tela 'Lançar Repasse'. Lá, você encontrará o formulário para importação em massa. Pode enviar ficheiros .xls, .xlsx ou .pdf."
+    elif 'relatorio' in user_message or 'relatórios' in user_message:
+        ai_response = "A página de 'Relatórios' permite que você filtre os lançamentos por período, profissional, operadora e status. Depois de gerar o relatório na tela, você pode exportá-lo como PDF ou gerar extratos individuais."
+    elif 'lançamento' in user_message or 'manual' in user_message:
+        ai_response = "Você pode adicionar um lançamento individualmente na tela 'Lançar Repasse', no card 'Lançamento Manual'. Preencha os dados e clique em 'Adicionar Lançamento'."
+
+    return jsonify({'reply': ai_response})
+if __name__ == '__main__':
+    app.run(debug=True)

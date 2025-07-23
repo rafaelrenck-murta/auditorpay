@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% block page_title %}Trilha de Auditoria{% endblock %}
+
+{% block content %}
+<header class="page-header">
+    <h1>Trilha de Auditoria</h1>
+    <p class="text-secondary">Registro de todas as atividades importantes realizadas no sistema.</p>
+</header>
+
+<div class="data-list-card">
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 200px;">Data e Hora</th>
+                    <th>Usuário</th>
+                    <th>Ação</th>
+                    <th>Detalhes da Ação</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                <tr>
+                    <td>{{ log.timestamp.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+                    <td>
+                        <div class="user-cell-info">
+                            <span class="user-name">{{ log.usuario.username }}</span>
+                            <span class="user-role">{{ log.usuario.papel.nome if log.usuario.papel else 'Sem Papel' }}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="status-badge status-pago" style="text-transform: none; font-weight: 500;">
+                            {{ log.acao }}
+                        </span>
+                    </td>
+                    <td>{{ log.detalhes }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4" style="text-align: center; padding: 2rem;">
+                        Nenhuma atividade registrada ainda. Tente fazer login/logout ou editar um usuário.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

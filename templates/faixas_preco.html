@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block page_title %}Faixas de Preço{% endblock %}
+{% block content %}
+    <header class="page-header">
+        <h1>Gerir Faixas de Preço</h1>
+        <p class="text-secondary">Contrato para o serviço <strong>{{ contrato.servico.nome }}</strong> com a operadora <strong>{{ contrato.operadora.nome }}</strong></p>
+    </header>
+    <article class="form-card">
+        <header class="card-header"><h3>Adicionar Nova Faixa (Teto)</h3></header>
+        <form method="POST" action="{{ url_for('gerir_faixas_preco', id_contrato=contrato.id) }}" style="padding: 1.5rem 2.5rem 2.5rem 2.5rem;">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="ate_quantidade">Até (Quantidade)</label>
+                    <input type="number" id="ate_quantidade" name="ate_quantidade" min="1" required placeholder="Ex: 300">
+                </div>
+                <div class="form-group">
+                    <label for="valor_por_unidade">Valor por Unidade (R$)</label>
+                    <input type="number" step="0.01" id="valor_por_unidade" name="valor_por_unidade" min="0" required placeholder="Ex: 2.50">
+                </div>
+            </div>
+            <footer class="form-footer"><button type="submit" class="btn-primary">Adicionar Faixa</button></footer>
+        </form>
+    </article>
+    <article class="data-list-card" style="margin-top: 2.5rem;">
+        <header class="card-header"><h3>Faixas de Preço Definidas</h3></header>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Até (Qtd.)</th><th>Valor por Unidade</th><th style="text-align: right;">Ações</th></tr></thead>
+                <tbody>
+                    {% for faixa in faixas %}
+                    <tr>
+                        <td>{{ faixa.ate_quantidade }}</td>
+                        <td>R$ {{ "%.2f"|format(faixa.valor_por_unidade)|replace('.', ',') }}</td>
+                        <td class="actions-cell"><a href="#" role="button" class="btn-sm btn-danger"><i data-lucide="trash-2"></i></a></td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="3" style="text-align: center; padding: 2rem;">Nenhuma faixa de preço definida para este contrato.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+{% endblock %}

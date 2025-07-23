@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+{% block page_title %}Revisar Importação{% endblock %}
+
+{% block content %}
+<header class="page-header">
+    <h1>Revisar Importação</h1>
+    <p class="text-secondary">O assistente de IA analisou seu arquivo. Por favor, revise os dados e avisos antes de confirmar.</p>
+</header>
+
+{% if lancamentos_com_avisos %}
+<article class="form-card" style="border-left: 5px solid #ffc107; margin-bottom: 2.5rem;">
+    <div class="table-container">
+        <table>
+            <tbody>
+                {% for aviso in lancamentos_com_avisos %}
+                <tr>
+                    <td>{{ aviso.dados.PROFISSIONAL }}</td>
+                    <td>{{ aviso.dados.QUANTIDADE }}</td>
+                    <td>{{ aviso.mensagem }}</td>
+                    <td>
+                        {% if aviso.tipo == 'CONTRATO_INEXISTENTE' %}
+                            <a href="{{ url_for('detalhe_usuario_page', id=aviso.id_usuario) }}" class="btn-sm outline" target="_blank">Criar Contrato</a>
+                        {% elif aviso.tipo == 'DUPLICIDADE_TRANSACIONAL' %}
+                            <span class="text-secondary" style="font-style: italic;">Ignorar Lançamento</span>
+                        {% elif aviso.tipo in ['ATIVIDADE_ATIPICA', 'GEOGRAFIA_INCOMUM'] %}
+                            <span class="text-secondary" style="font-style: italic;">Revisão Manual</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</article>
+{% endif %}
+
+<article class="data-list-card">
+    <header class="card-header">
+        <h3><i data-lucide="check-circle"></i> Lançamentos Válidos Prontos para Importar ({{ lancamentos_validos|length }})</h3>
+    </header>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Profissional</th>
+                    <th>Estado (UF)</th>
+                    <th>Quantidade</th>
+                    </tr>
+            </thead>
+            <tbody>
+                {% for lancamento in lancamentos_validos %}
+                <tr>
+                    <td>{{ lancamento.PROFISSIONAL }}</td>
+                    <td>{{ lancamento.ESTADO or 'N/A' }}</td>
+                    <td>{{ lancamento.QUANTIDADE }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="3" style="text-align: center; padding: 2rem;">
+                        Não há lançamentos válidos para importar.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+</article>
+
+<footer class="form-footer" style="background: var(--cor-superficie); padding: 1.5rem 2.5rem; border-radius: var(--raio-borda); margin-top: 1.5rem; display: flex; justify-content: flex-end; align-items: center; gap: 1rem;">
+    <a href="{{ url_for('lancamentos_page') }}" role="button" class="secondary outline">Cancelar Importação</a>
+    <form method="POST" action="{{ url_for('revisar_importacao') }}" style="display: inline;">
+        <button type="submit" class="btn-primary" {% if not lancamentos_validos %}disabled{% endif %}>
+            Confirmar e Importar {{ lancamentos_validos|length }} Lançamento(s) Válido(s)
+        </button>
+    </form>
+</footer>
+{% endblock %}

@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% block page_title %}Análise de ROI{% endblock %}
+
+{% block content %}
+    <header class="page-header">
+        <h1>Análise de ROI (Retorno sobre o Investimento)</h1>
+        <p class="text-secondary">Selecione a operadora e o período para calcular a rentabilidade.</p>
+    </header>
+
+    <article class="form-card">
+        <form method="GET" action="{{ url_for('roi_page') }}">
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: flex-end;">
+                
+                <div class="form-group" style="grid-column: span 2;">
+                    <label for="id_operadora">Operadora</label>
+                    <select id="id_operadora" name="id_operadora" required>
+                        <option value="" disabled selected>-- Selecione uma Operadora --</option>
+                        {% for op in operadoras %}
+                            <option value="{{ op.id }}" {% if request.args.get('id_operadora')|int == op.id %}selected{% endif %}>
+                                {{ op.nome }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="ref_inicio_mes">Mês Início</label>
+                    <select id="ref_inicio_mes" name="ref_inicio_mes" required>
+                        <option value="" disabled selected>-- Mês --</option>
+                        {% for i in range(1, 13) %}<option value="{{ i }}" {% if request.args.get('ref_inicio_mes')|int == i %}selected{% endif %}>{{ "%02d"|format(i) }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="ref_inicio_ano">Ano Início</label>
+                    <select id="ref_inicio_ano" name="ref_inicio_ano" required>
+                        <option value="" disabled selected>-- Ano --</option>
+                        {% for ano in anos %}<option value="{{ ano }}" {% if request.args.get('ref_inicio_ano')|int == ano %}selected{% endif %}>{{ ano }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="ref_fim_mes">Mês Fim</label>
+                    <select id="ref_fim_mes" name="ref_fim_mes" required>
+                        <option value="" disabled selected>-- Mês --</option>
+                        {% for i in range(1, 13) %}<option value="{{ i }}" {% if request.args.get('ref_fim_mes')|int == i %}selected{% endif %}>{{ "%02d"|format(i) }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="ref_fim_ano">Ano Fim</label>
+                    <select id="ref_fim_ano" name="ref_fim_ano" required>
+                        <option value="" disabled selected>-- Ano --</option>
+                        {% for ano in anos %}<option value="{{ ano }}" {% if request.args.get('ref_fim_ano')|int == ano %}selected{% endif %}>{{ ano }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <footer class="form-footer">
+                <a href="{{ url_for('roi_page') }}" role="button" class="secondary">Limpar</a>
+                <button type="submit" class="btn-primary">
+                    <i data-lucide="search"></i>
+                    <span>Analisar Período</span>
+                </button>
+            </footer>
+        </form>
+    </article>
+
+    {% if busca_realizada %}
+    <section style="margin-top: 2.5rem;">
+        <div class="stats-grid">
+            <article class="stat-card is-approved">
+                <h5>Receita Total</h5>
+                <h2>R$ {{ "%.2f"|format(resultados.receita)|replace('.', ',') }}</h2>
+            </article>
+            <article class="stat-card is-rejected">
+                <h5>Custo Total (Repasses)</h5>
+                <h2>R$ {{ "%.2f"|format(resultados.custo)|replace('.', ',') }}</h2>
+            </article>
+            <article class="stat-card {% if resultados.lucro >= 0 %}is-paid{% else %}is-rejected{% endif %}">
+                <h5>Lucro / Prejuízo</h5>
+                <h2>R$ {{ "%.2f"|format(resultados.lucro)|replace('.', ',') }}</h2>
+            </article>
+            <article class="stat-card">
+                <h5>ROI</h5>
+                <h2>{{ "%.1f"|format(resultados.roi) }} %</h2>
+            </article>
+        </div>
+    </section>
+    {% endif %}
+{% endblock %}
