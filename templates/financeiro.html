@@ -2,6 +2,60 @@
 
 {% block page_title %}
     Painel Financeiro
+    <style>
+        .card-tabs {
+            margin-top: 2.5rem;
+        }
+        /* O cabeçalho que conterá os botões das abas */
+        .card-tabs-header {
+            display: flex;
+            background-color: #f7f7f7; /* Um cinza muito claro */
+            padding: 0.5rem 0.5rem 0 0.5rem;
+            border: 1px solid #e0e0e0;
+            border-bottom: none;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+        }
+        /* O estilo de cada botão/aba */
+        .tab-button {
+            padding: 10px 18px;
+            border: 1px solid transparent; /* Começa transparente */
+            border-bottom: none;
+            border-top-left-radius: 6px;
+            border-top-right-radius: 6px;
+            cursor: pointer;
+            background-color: transparent;
+            font-weight: 500;
+            color: #5f6368;
+            transition: background-color 0.2s ease;
+            margin-bottom: -1px; /* Puxa para baixo para cobrir a borda */
+        }
+        /* Efeito ao passar o rato por cima */
+        .tab-button:not(.active):hover {
+            background-color: #e9e9e9;
+        }
+        /* O estilo da aba ATIVA/SELECIONADA */
+        .tab-button.active {
+            background-color: #ffffff; /* Fundo branco, igual ao do conteúdo */
+            color: #0d6efd; /* Cor primária para o texto */
+            border-color: #e0e0e0 #e0e0e0 #ffffff; /* Bordas que se misturam, exceto a de baixo */
+        }
+        /* O container do conteúdo das abas */
+        .tab-content-area {
+            background-color: #ffffff;
+            border: 1px solid #e0e0e0;
+            border-top: none; /* Remove a borda de cima para se juntar ao header */
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
+        }
+        /* Lógica para esconder/mostrar o conteúdo */
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+    </style>
 {% endblock %}
 
 {% block content %}
@@ -77,164 +131,183 @@
         </article>
     </div>
 
-    <form method="POST" action="{{ url_for('acao_em_massa_lancamento') }}">
-    <article class="data-list-card" style="margin-top: 2.5rem;">
-        <header class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
-            <h3>Histórico de Lançamentos</h3>
-            <div class="bulk-actions-group">
-                <button type="submit" name="acao" value="aprovar" class="btn-sm btn-success bulk-action-btn" disabled>
-                    <i data-lucide="check-check"></i>
-                    <span>Aprovar Selecionados</span>
-                </button>
-                <button type="submit" name="acao" value="marcar_pago" class="btn-sm btn-primary bulk-action-btn" disabled>
-                    <i data-lucide="dollar-sign"></i>
-                    <span>Marcar como Pago</span>
-                </button>
-            </div>
-        </header>
-        <div class="table-container">
-            <table>
-                <thead>
-                    <tr>
-                        <th style="width: 2%;">
-                            <input type="checkbox" id="select-all" title="Selecionar Todos">
-                        </th>
-                        <th style="width: 2%;"></th>
-                        <th>Data</th>
-                        <th>Profissional</th>
-                        <th>Papel</th>
-                        <th>UF</th>
-                        <th>Operadora</th>
-                        <th>Serviço</th>
-                        <th>Qtd.</th>
-                        <th>Valor Total</th>
-                        <th>Status</th>
-                        <th style="text-align: right;">Ações</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for lancamento in pagination.items %}
-                    <tr>
-                        <td>
-                            {% if lancamento.status_aprovacao in ['Pendente', 'Aprovado'] %}
-                                <input type="checkbox" name="lancamento_ids" value="{{ lancamento.id }}" class="row-checkbox">
-                            {% endif %}
-                        </td>
-                        <td>
-                            {% if lancamento.alertas.first() %}
-                                <i data-lucide="alert-triangle" style="color: #ffc107;" 
-                                   title="{% for alerta in lancamento.alertas %}{{ alerta.mensagem }} {% endfor %}">
-                                </i>
-                            {% endif %}
-                        </td>
-                        <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
-                        <td>{{ lancamento.user.nome_completo }}</td>
-                        <td>{{ lancamento.user.papel.nome if lancamento.user.papel else 'N/A' }}</td>
-                        <td>{{ lancamento.uf }}</td>
-                        <td>{{ lancamento.operadora.nome }}</td>
-                        <td>{{ lancamento.servico.nome }}</td>
-                        <td>{{ lancamento.quantidade }}</td>
-                        <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
-                        <td>
-                            <span class="status-badge status-{{ lancamento.status_aprovacao|lower }}">
-                                {{ lancamento.status_aprovacao }}
-                            </span>
-                        </td>
-                        <td class="actions-cell">
-                            {% if lancamento.status_aprovacao == 'Pendente' %}
-                                <form method="POST" action="{{ url_for('aprovar_lancamento', id=lancamento.id) }}" style="display: inline;">
-                                    <button type="submit" class="btn-sm btn-success" onclick="return confirm('Tem a certeza que deseja APROVAR este lançamento?');">
-                                        <i data-lucide="check-circle"></i> <span>Aprovar</span>
-                                    </button>
-                                </form>
-                                <button type="button" class="btn-sm btn-danger btn-reprovar" data-lancamento-id="{{ lancamento.id }}">
-                                    <i data-lucide="x-circle"></i> <span>Reprovar</span>
-                                </button>
-                            {% elif lancamento.status_aprovacao == 'Aprovado' %}
-                                <form method="POST" action="{{ url_for('marcar_pago', id=lancamento.id) }}" style="display: inline;">
-                                    <button type="submit" class="btn-sm btn-primary">
-                                        <i data-lucide="dollar-sign"></i> <span>Marcar como Pago</span>
-                                    </button>
-                                </form>
-                            {% elif lancamento.status_aprovacao == 'Pago' %}
-                                <form method="POST" action="{{ url_for('marcar_nao_pago', id=lancamento.id) }}" style="display: inline;">
-                                    <button type="submit" class="btn-sm outline">
-                                        <i data-lucide="rotate-ccw"></i> <span>Reverter para Aprovado</span>
-                                    </button>
-                                </form>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="12" style="text-align: center; padding: 2rem;">
-                            Nenhum lançamento encontrado para os filtros selecionados.
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+    <div class="card-tabs">
+        <div class="card-tabs-header">
+            <button class="tab-button active" data-target="#detalhes">Histórico de Lançamentos</button>
+            <button class="tab-button" data-target="#resumo">Resumo por Profissional (A Pagar)</button>
         </div>
-
-        <footer class="card-footer" style="padding: 1rem 2.5rem;">
-            <nav class="pagination">
-                <a href="{{ url_for('financeiro_page', page=pagination.prev_num, 
-                                   data_inicio=request.args.get('data_inicio'), 
-                                   data_fim=request.args.get('data_fim'), 
-                                   profissional_id=request.args.get('profissional_id'), 
-                                   operadora_id=request.args.get('operadora_id'), 
-                                   servico_id=request.args.get('servico_id'), 
-                                   status=request.args.get('status')) if pagination.has_prev else '#' }}"
-                   class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
-                    Anterior
-                </a>
-
-                {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
-                    {% if page_num %}
-                        <a href="{{ url_for('financeiro_page', page=page_num, 
-                                           data_inicio=request.args.get('data_inicio'), 
-                                           data_fim=request.args.get('data_fim'), 
-                                           profissional_id=request.args.get('profissional_id'), 
-                                           operadora_id=request.args.get('operadora_id'), 
-                                           servico_id=request.args.get('servico_id'), 
-                                           status=request.args.get('status')) }}"
-                           class="page-item {% if pagination.page == page_num %}active{% endif %}">
-                            {{ page_num }}
-                        </a>
-                    {% else %}
-                        <span class="page-item disabled">…</span>
+    
+        <div class="tab-content-area">
+            <div id="detalhes" class="tab-content active">
+                <form method="POST" action="{{ url_for('acao_em_massa_lancamento') }}" id="form-massa-detalhes">
+                    <div class="d-flex justify-content-end align-items-center mb-3">
+                        <div class="bulk-actions-group">
+                            <button type="submit" name="acao" value="aprovar" class="btn-sm btn-success bulk-action-btn" disabled>
+                                <i data-lucide="check-check"></i> <span>Aprovar Selecionados</span>
+                            </button>
+                            <button type="submit" name="acao" value="marcar_pago" class="btn-sm btn-primary bulk-action-btn" disabled>
+                                <i data-lucide="dollar-sign"></i> <span>Marcar como Pago</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th style="width: 2%;"><input type="checkbox" id="select-all" title="Selecionar Todos"></th>
+                                    <th style="width: 2%;"></th>
+                                    <th>Data</th>
+                                    <th>Profissional</th>
+                                    <th>Papel</th>
+                                    <th>UF</th>
+                                    <th>Operadora</th>
+                                    <th>Serviço</th>
+                                    <th>Qtd.</th>
+                                    <th>Valor Total</th>
+                                    <th>Status</th>
+                                    <th style="text-align: right;">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for lancamento in pagination.items %}
+                                <tr>
+                                    <td>
+                                        {% if lancamento.status_aprovacao in ['Pendente', 'Aprovado'] %}
+                                            <input type="checkbox" name="lancamento_ids" value="{{ lancamento.id }}" class="row-checkbox">
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if lancamento.alertas.first() %}
+                                            <i data-lucide="alert-triangle" style="color: #ffc107;" title="{% for alerta in lancamento.alertas %}{{ alerta.mensagem }} {% endfor %}"></i>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
+                                    <td>{{ lancamento.user.nome_completo }}</td>
+                                    <td>{{ lancamento.user.papel.nome if lancamento.user.papel else 'N/A' }}</td>
+                                    <td>{{ lancamento.uf }}</td>
+                                    <td>{{ lancamento.operadora.nome }}</td>
+                                    <td>{{ lancamento.servico.nome }}</td>
+                                    <td>{{ lancamento.quantidade }}</td>
+                                    <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
+                                    <td><span class="status-badge status-{{ lancamento.status_aprovacao|lower }}">{{ lancamento.status_aprovacao }}</span></td>
+                                    <td class="actions-cell">
+                                        {% if lancamento.status_aprovacao == 'Pendente' %}
+                                            <form method="POST" action="{{ url_for('aprovar_lancamento', id=lancamento.id) }}" style="display: inline;">
+                                                <button type="submit" class="btn-sm btn-success" onclick="return confirm('Tem a certeza que deseja APROVAR este lançamento?');">
+                                                    <i data-lucide="check-circle"></i> <span>Aprovar</span>
+                                                </button>
+                                            </form>
+                                            <button type="button" class="btn-sm btn-danger btn-reprovar" data-lancamento-id="{{ lancamento.id }}">
+                                                <i data-lucide="x-circle"></i> <span>Reprovar</span>
+                                            </button>
+                                        {% elif lancamento.status_aprovacao == 'Aprovado' %}
+                                            <form method="POST" action="{{ url_for('marcar_pago', id=lancamento.id) }}" style="display: inline;">
+                                                <button type="submit" class="btn-sm btn-primary">
+                                                    <i data-lucide="dollar-sign"></i> <span>Marcar como Pago</span>
+                                                </button>
+                                            </form>
+                                        {% elif lancamento.status_aprovacao == 'Pago' %}
+                                            <form method="POST" action="{{ url_for('marcar_nao_pago', id=lancamento.id) }}" style="display: inline;">
+                                                <button type="submit" class="btn-sm outline">
+                                                    <i data-lucide="rotate-ccw"></i> <span>Reverter</span>
+                                                </button>
+                                            </form>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="12" style="text-align: center; padding: 2rem;">Nenhum lançamento encontrado para os filtros selecionados.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% if pagination.pages > 1 %}
+                        <footer class="card-footer" style="padding-top: 1.5rem;">
+                            {% set query_params = request.args.copy() %}
+                            {% set _ = query_params.pop('page', None) %}
+                            <nav class="pagination">
+                                <a href="{{ url_for('financeiro_page', page=pagination.prev_num, **query_params) if pagination.has_prev else '#' }}" class="page-item {% if not pagination.has_prev %}disabled{% endif %}">Anterior</a>
+                                {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+                                    {% if page_num %}
+                                        <a href="{{ url_for('financeiro_page', page=page_num, **query_params) }}" class="page-item {% if pagination.page == page_num %}active{% endif %}">{{ page_num }}</a>
+                                    {% else %}
+                                        <span class="page-item disabled">…</span>
+                                    {% endif %}
+                                {% endfor %}
+                                <a href="{{ url_for('financeiro_page', page=pagination.next_num, **query_params) if pagination.has_next else '#' }}" class="page-item {% if not pagination.has_next %}disabled{% endif %}">Próximo</a>
+                            </nav>
+                        </footer>
                     {% endif %}
-                {% endfor %}
-
-                <a href="{{ url_for('financeiro_page', page=pagination.next_num, 
-                                   data_inicio=request.args.get('data_inicio'), 
-                                   data_fim=request.args.get('data_fim'), 
-                                   profissional_id=request.args.get('profissional_id'), 
-                                   operadora_id=request.args.get('operadora_id'), 
-                                   servico_id=request.args.get('servico_id'), 
-                                   status=request.args.get('status')) if pagination.has_next else '#' }}"
-                   class="page-item {% if not pagination.has_next %}disabled{% endif %}">
-                    Próximo
-                </a>
-            </nav>
-        </footer>
-    </article>
-</form>
-
+                </form>
+            </div>
+    
+            <div id="resumo" class="tab-content">
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Profissional</th>
+                                <th style="text-align: center;">Lançamentos Aprovados</th>
+                                <th style="text-align: right;">Valor Total a Pagar</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for profissional, total_a_pagar, qtde_lancamentos in resumo_pagamentos %}
+                            <tr>
+                                <td>{{ profissional }}</td>
+                                <td style="text-align: center;">{{ qtde_lancamentos }}</td>
+                                <td style="text-align: right;">R$ {{ "%.2f"|format(total_a_pagar|float)|replace('.', ',') }}</td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="3" style="text-align: center; padding: 2rem;">Nenhum lançamento aprovado para pagamento encontrado.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr class="table-footer-summary">
+                                <td colspan="2" style="text-align: right;"><strong>Total Geral Aprovado (nos filtros):</strong></td>
+                                <td style="text-align: right;"><strong>R$ {{ "%.2f"|format(kpis.Aprovado.valor|float)|replace('.', ',') }}</strong></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    
     <div id="reprovar-modal" class="modal-overlay"> ... </div>
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
-        // Lógica do modal de reprovação (seu código original)
+        // --- LÓGICA ATUALIZADA PARA AS ABAS INTEGRADAS ---
+        const tabButtons = document.querySelectorAll('.tab-button');
+        const tabContents = document.querySelectorAll('.tab-content');
+
+        tabButtons.forEach(button => {
+            button.addEventListener('click', function() {
+                tabButtons.forEach(btn => btn.classList.remove('active'));
+                tabContents.forEach(content => content.classList.remove('active'));
+                
+                const contentId = this.getAttribute('data-target');
+                this.classList.add('active');
+                document.querySelector(contentId).classList.add('active');
+            });
+        });
+
+        // --- SUA LÓGICA ORIGINAL (INTACTA) ---
+        // Lógica do modal de reprovação
         const reprovarModal = document.getElementById('reprovar-modal');
         if (reprovarModal) {
-            // ... (seu código do modal de reprovar continua aqui, sem alteração)
+            // ... (seu código do modal de reprovar aqui, se houver)
         }
 
-        // Lógica para Ações em Massa
+        // Lógica para Ações em Massa na aba de detalhes
         const selectAllCheckbox = document.getElementById('select-all');
-        const rowCheckboxes = document.querySelectorAll('.row-checkbox');
-        const bulkActionButtons = document.querySelectorAll('.bulk-action-btn');
+        const rowCheckboxes = document.querySelectorAll('#detalhes .row-checkbox');
+        const bulkActionButtons = document.querySelectorAll('#detalhes .bulk-action-btn');
 
         function toggleActionButtons() {
             const anyChecked = Array.from(rowCheckboxes).some(cb => cb.checked);
@@ -255,14 +328,13 @@
         rowCheckboxes.forEach(checkbox => {
             checkbox.addEventListener('change', () => {
                 if (!checkbox.checked) {
-                    selectAllCheckbox.checked = false;
+                    if(selectAllCheckbox) selectAllCheckbox.checked = false;
                 }
                 toggleActionButtons();
             });
         });
 
-        // Estado inicial dos botões
-        toggleActionButtons();
+        toggleActionButtons(); // Estado inicial
     });
     </script>
 {% endblock %}

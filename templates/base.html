@@ -8,9 +8,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+
+    {% block page_css %}{% endblock %}
 </head>
 
 <body data-theme="dark"> 
@@ -131,6 +133,10 @@
             <main class="main-content">
                 {% block content %}{% endblock %}
             </main>
+            <footer class="app-footer">
+        <p>&copy; {{ now.year }} AuditorPay. Todos os direitos reservados.</p>
+        <p>Desenvolvido por Rafael Renck</p>
+    </footer>
         </div>
     </div>
 
@@ -152,6 +158,11 @@
             <button id="chat-send-btn"><i data-lucide="send"></i></button>
         </div>
     </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
@@ -218,6 +229,7 @@
                     userBubble.classList.add('message-bubble', 'user-bubble');
                     userBubble.innerHTML = `<p>${messageText}</p>`;
                     chatMessages.appendChild(userBubble);
+
                     chatInput.value = '';
                     chatMessages.scrollTop = chatMessages.scrollHeight;
                     const response = await fetch("{{ url_for('processar_chat') }}", {
@@ -239,5 +251,8 @@
             }
         });
     </script>
+    
+    {% block scripts %}{% endblock %}
+
 </body>
 </html>

@@ -19,7 +19,9 @@ import re    # Adicione este import no topo do seu app.py
 from io import BytesIO
 import zipfile
 from flask import jsonify
-
+import numpy as np
+from dotenv import load_dotenv
+load_dotenv()
 # LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
 LISTA_UFS = [
     ('AC', 'Acre'), ('AL', 'Alagoas'), ('AP', 'Amapá'), ('AM', 'Amazonas'),
@@ -31,10 +33,13 @@ LISTA_UFS = [
     ('SP', 'São Paulo'), ('SE', 'Sergipe'), ('TO', 'Tocantins')
 ]
 
-# --- 1. CONFIGURAÇÃO DA APLICAÇÃO ---
+# --- 1. CONFIGURAÇÃO DA APLICAÇÃO (AGORA SEGURA) ---
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'uma-chave-secreta-muito-forte'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///database.db'
+
+# Lê os segredos a partir das variáveis de ambiente (do ficheiro .env)
+app.config['SECRET_KEY'] = os.getenv('SECRET_KEY')
+app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL')
+
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False 
 
 # --- INÍCIO DA SEÇÃO DE INICIALIZAÇÃO CORRIGIDA ---
@@ -357,15 +362,27 @@ def registrar_log(acao, detalhes=''):
             print(f"!!! ERRO AO REGISTRAR LOG: {e} !!!")
 def processar_pdf_auditoria(file_stream):
     """
-    Lê o stream de um arquivo PDF. Versão final e robusta que diferencia
-    profissionais de prestadores e extrai os dados corretamente.
+    Lê o stream de um arquivo PDF usando um método HÍBRIDO para extrair o estado (UF):
+    1. Tenta encontrar um estado global no título do relatório (agora com regex corrigida).
+    2. Se não encontrar, tenta extrair o estado da linha de cada profissional.
     """
-    print("\n--- DEBUG: INICIANDO PROCESSAMENTO DO PDF (LÓGICA FINAL) ---")
+    print("\n--- DEBUG: INICIANDO PROCESSAMENTO DO PDF (LÓGICA HÍBRIDA FINAL) ---")
     
     texto_completo = ""
     with fitz.open(stream=file_stream, filetype="pdf") as doc:
         for page in doc:
             texto_completo += page.get_text()
+
+    # --- MÉTODO 1: TENTAR ENCONTRAR UM ESTADO GLOBAL NO TÍTULO (COM REGEX CORRIGIDA) ---
+    estado_global_relatorio = None
+    # Esta nova regex é mais flexível: procura por qualquer linha que termine com " - UF"
+    match_titulo = re.search(r".+\s*-\s*([A-Z]{2})$", texto_completo, re.MULTILINE | re.IGNORECASE)
+    
+    if match_titulo:
+        estado_global_relatorio = match_titulo.group(1).upper()
+        print(f"-> ESTADO GLOBAL encontrado pelo Método 1 (Título): '{estado_global_relatorio}'")
+    else:
+        print("-> AVISO: Nenhum estado global encontrado no título. A extração será feita por linha de profissional.")
 
     dados_profissionais = {}
     profissional_atual = None
@@ -376,34 +393,44 @@ def processar_pdf_auditoria(file_stream):
         if not linha_limpa:
             continue
 
-        # REGRA DE IDENTIFICAÇÃO DE PROFISSIONAL (MAIS ROBUSTA)
-        # Um profissional tem um nome e um código (COREN ou numérico)
-        # e NÃO tem um CNPJ (com '/')
-        match_profissional = re.match(r'^([A-Z\s]+(?:[A-Z]\.?)?)\s*-\s*(COREN:.*|\d+)$', linha_limpa, re.IGNORECASE)
-
+        match_profissional = re.match(r'^([A-Z\s,]+(?:[A-Z]\.?)?)\s*-\s*(COREN:.*|\d+)$', linha_limpa, re.IGNORECASE)
         if match_profissional:
-            # Encontrou um profissional de forma inequívoca
             nome_limpo = match_profissional.group(1).strip()
             profissional_atual = nome_limpo
+            
+            estado_para_associar = estado_global_relatorio
+            
+            # --- MÉTODO 2: FALLBACK (PLANO B) SE O ESTADO GLOBAL NÃO FOI ENCONTRADO ---
+            if not estado_para_associar:
+                uf_match_linha = re.search(r'-([A-Z]{2})$', linha_limpa) 
+                if uf_match_linha:
+                    estado_para_associar = uf_match_linha.group(1).upper()
+
             if profissional_atual not in dados_profissionais:
-                dados_profissionais[profissional_atual] = 0
-            print(f"-> Contexto de profissional ATUALIZADO para: '{profissional_atual}'")
+                dados_profissionais[profissional_atual] = {
+                    'quantidade': 0,
+                    'estado': estado_para_associar
+                }
+                print(f"-> Profissional encontrado: '{profissional_atual}', estado associado: '{estado_para_associar}'")
             continue
 
-        # Se já sabemos quem é o profissional, procuramos pelo total
         if profissional_atual and "TOTAL:" in linha_limpa.upper():
             total_match = re.search(r"(\d+)", linha_limpa)
             if total_match:
                 quantidade = int(total_match.group(1))
-                dados_profissionais[profissional_atual] += quantidade
-                print(f"  -> Quantidade {quantidade} SOMADA para '{profissional_atual}'. Total: {dados_profissionais[profissional_atual]}")
-
-    uf_match = re.search(r"Trf[1l]\s*-\s*([A-Z]{2})", texto_completo, re.IGNORECASE)
-    uf = uf_match.group(1).upper() if uf_match else None
+                dados_profissionais[profissional_atual]['quantidade'] += quantidade
+                print(f"   -> Quantidade {quantidade} somada para '{profissional_atual}'.")
     
-    dados_finais = [{'PROFISSIONAL': nome, 'QUANTIDADE': qtd, 'ESTADO': uf} for nome, qtd in dados_profissionais.items() if qtd > 0]
+    dados_finais = [
+        {
+            'PROFISSIONAL': nome, 
+            'QUANTIDADE': dados['quantidade'], 
+            'ESTADO': dados['estado']
+        } 
+        for nome, dados in dados_profissionais.items() if dados['quantidade'] > 0
+    ]
     
-    print(f"\nDados Finais: {dados_finais}")
+    print(f"\nDados Finais Extraídos: {dados_finais}")
     print("--- DEBUG: FIM DO PROCESSAMENTO DO PDF ---\n")
             
     return pd.DataFrame(dados_finais)
@@ -593,7 +620,6 @@ def homepage():
     # --- 1. LÓGICA DE FILTROS E PERÍODOS ---
     operadora_id = request.args.get('operadora_id', type=int)
     
-    # Define os períodos de tempo para comparação
     hoje = datetime.utcnow()
     periodo_atual_inicio = hoje.replace(day=1).date()
     periodo_atual_fim = (periodo_atual_inicio + relativedelta(months=1)) - relativedelta(days=1)
@@ -601,14 +627,6 @@ def homepage():
     periodo_anterior_fim = periodo_atual_inicio - relativedelta(days=1)
     periodo_anterior_inicio = periodo_anterior_fim.replace(day=1)
     
-    # Constrói a query base, aplicando o filtro de operadora se existir
-    query_base = Lancamento.query
-    if operadora_id:
-        query_base = query_base.filter(Lancamento.id_operadora == operadora_id)
-
-    query_atual = query_base.filter(Lancamento.data.between(periodo_atual_inicio, periodo_atual_fim))
-    query_anterior = query_base.filter(Lancamento.data.between(periodo_anterior_inicio, periodo_anterior_fim))
-
     # --- 2. CÁLCULO DOS KPIs COMPARATIVOS ---
     kpis = {
         'Aprovado': {'atual': 0.0, 'anterior': 0.0, 'comp': 0, 'count': 0},
@@ -617,17 +635,29 @@ def homepage():
         'Reprovado': {'atual': 0.0, 'count': 0}
     }
     
-    kpi_results_atual = db.session.query(
+    # Query para o período atual
+    query_atual = Lancamento.query.filter(Lancamento.data.between(periodo_atual_inicio, periodo_atual_fim))
+    if operadora_id:
+        query_atual = query_atual.filter(Lancamento.id_operadora == operadora_id)
+
+    kpi_results_atual = query_atual.with_entities(
         Lancamento.status_aprovacao, func.sum(Lancamento.valor_total_repasse), func.count(Lancamento.id)
-    ).select_from(query_atual.subquery()).group_by(Lancamento.status_aprovacao).all()
+    ).group_by(Lancamento.status_aprovacao).all()
+
     for status, valor, count in kpi_results_atual:
         if status in kpis:
             kpis[status]['atual'] = float(valor or 0.0)
             kpis[status]['count'] = count
 
-    kpi_results_anterior = db.session.query(
+    # Query para o período anterior
+    query_anterior = Lancamento.query.filter(Lancamento.data.between(periodo_anterior_inicio, periodo_anterior_fim))
+    if operadora_id:
+        query_anterior = query_anterior.filter(Lancamento.id_operadora == operadora_id)
+        
+    kpi_results_anterior = query_anterior.with_entities(
         Lancamento.status_aprovacao, func.sum(Lancamento.valor_total_repasse)
-    ).select_from(query_anterior.subquery()).group_by(Lancamento.status_aprovacao).all()
+    ).group_by(Lancamento.status_aprovacao).all()
+
     for status, valor in kpi_results_anterior:
         if status in ['Aprovado', 'Pago']:
             kpis[status]['anterior'] = float(valor or 0.0)
@@ -661,7 +691,10 @@ def homepage():
     mesmo_mes_ano_anterior_inicio = periodo_atual_inicio - relativedelta(years=1)
     mesmo_mes_ano_anterior_fim = (mesmo_mes_ano_anterior_inicio + relativedelta(months=1)) - relativedelta(days=1)
     
-    query_ano_anterior = query_base.filter(Lancamento.data.between(mesmo_mes_ano_anterior_inicio, mesmo_mes_ano_anterior_fim))
+    query_ano_anterior = Lancamento.query.filter(Lancamento.data.between(mesmo_mes_ano_anterior_inicio, mesmo_mes_ano_anterior_fim))
+    if operadora_id:
+        query_ano_anterior = query_ano_anterior.filter(Lancamento.id_operadora == operadora_id)
+
     valor_ano_anterior = query_ano_anterior.filter(Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])).with_entities(func.sum(Lancamento.valor_total_repasse)).scalar() or 0.0
     
     grafico_tendencia = {
@@ -678,34 +711,38 @@ def homepage():
     }
 
     # --- 5. DADOS PARA O MAPA DE CALOR ---
-    mapa_calor_query = db.session.query(
+    mapa_calor_base = db.session.query(
         Lancamento.uf, func.sum(Lancamento.valor_total_repasse)
-    ).select_from(query_base.subquery()).filter(
-        Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])
-    ).group_by(Lancamento.uf).all()
-    
+    ).filter(Lancamento.status_aprovacao.in_(['Aprovado', 'Pago']))
+    if operadora_id:
+        mapa_calor_base = mapa_calor_base.filter(Lancamento.id_operadora == operadora_id)
+    mapa_calor_query = mapa_calor_base.group_by(Lancamento.uf).all()
     dados_mapa_calor = [[f"br-{uf.lower()}", float(valor)] for uf, valor in mapa_calor_query if uf]
 
     # --- 6. DADOS PARA O GRÁFICO DE RANKING ---
-    ranking = db.session.query(
+    ranking_query = db.session.query(
         User.nome_completo,
         func.sum(Lancamento.valor_total_repasse).label('total_pago')
-    ).select_from(query_base.subquery()).join(User, Lancamento.id_user == User.id).filter(
+    ).join(User, Lancamento.id_user == User.id).filter(
         Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])
-    ).group_by(User.nome_completo).order_by(
+    )
+    if operadora_id:
+        ranking_query = ranking_query.filter(Lancamento.id_operadora == operadora_id)
+    ranking = ranking_query.group_by(User.nome_completo).order_by(
         func.sum(Lancamento.valor_total_repasse).desc()
     ).limit(5).all()
 
     # --- 7. DADOS DE PRODUÇÃO POR SERVIÇO (TABELA) ---
-    dados_producao_servico = db.session.query(
+    dados_producao_base = db.session.query(
         Servico.nome,
         func.sum(Lancamento.quantidade),
         func.sum(Lancamento.valor_total_repasse)
-    ).select_from(query_base.subquery()).join(
-        Servico, Lancamento.id_servico == Servico.id
-    ).filter(
+    ).join(Servico, Lancamento.id_servico == Servico.id).filter(
         Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])
-    ).group_by(Servico.nome).order_by(
+    )
+    if operadora_id:
+        dados_producao_base = dados_producao_base.filter(Lancamento.id_operadora == operadora_id)
+    dados_producao_servico = dados_producao_base.group_by(Servico.nome).order_by(
         func.sum(Lancamento.valor_total_repasse).desc()
     ).all()
     
@@ -713,10 +750,13 @@ def homepage():
     todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
     
     # --- DADOS PARA O GRÁFICO DE QUANTIDADE POR SERVIÇO ---
-    dados_qtd_servico_query = db.session.query(
+    dados_qtd_base = db.session.query(
         Servico.nome,
         func.sum(Lancamento.quantidade)
-    ).select_from(query_base.subquery()).join(Servico, Lancamento.id_servico == Servico.id).group_by(Servico.nome).order_by(
+    ).join(Servico, Lancamento.id_servico == Servico.id)
+    if operadora_id:
+        dados_qtd_base = dados_qtd_base.filter(Lancamento.id_operadora == operadora_id)
+    dados_qtd_servico_query = dados_qtd_base.group_by(Servico.nome).order_by(
         func.sum(Lancamento.quantidade).desc()
     ).limit(5).all()
 
@@ -733,7 +773,7 @@ def homepage():
                            dados_mapa_calor=dados_mapa_calor,
                            ranking=ranking,
                            dados_producao_servico=dados_producao_servico,
-                           grafico_qtd_servico=grafico_qtd_servico) # <-- A CORREÇÃO É ADICIONAR ESTA LINHA
+                           grafico_qtd_servico=grafico_qtd_servico) 
 
 @app.route('/operadoras', methods=['GET', 'POST'])
 @login_required
@@ -778,20 +818,88 @@ def atualizar_metodo_operadora(id):
     return redirect(url_for('operadoras_page'))
 
 @app.route('/servicos', methods=['GET', 'POST'])
+@login_required
 def servicos_page():
+    # Lógica para CRIAR um novo serviço
     if request.method == 'POST':
         nome_servico = request.form['nome']
+        
+        # Verifica se o serviço já existe (insensível a maiúsculas/minúsculas)
+        servico_existente = Servico.query.filter(func.lower(Servico.nome) == func.lower(nome_servico)).first()
+        if servico_existente:
+            flash(f'O serviço "{nome_servico}" já existe.', 'danger')
+            return redirect(url_for('servicos_page'))
+
         novo_servico = Servico(nome=nome_servico)
         try:
             db.session.add(novo_servico)
             db.session.commit()
-            return redirect(url_for('servicos_page'))
-        except:
-            return "Ocorreu um erro ao cadastrar o serviço (verifique se o nome já existe)."
-    else:
-        todos_servicos = Servico.query.order_by(Servico.nome).all()
-        return render_template('servicos.html', servicos=todos_servicos)
+            flash('Serviço cadastrado com sucesso!', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Ocorreu um erro ao cadastrar o serviço: {e}', 'danger')
+        
+        return redirect(url_for('servicos_page'))
+    
+    # Lógica para MOSTRAR a lista de serviços (com paginação)
+    else: # GET
+        page = request.args.get('page', 1, type=int)
+        pagination = Servico.query.order_by(Servico.nome).paginate(
+            page=page, per_page=15, error_out=False
+        )
+        return render_template('servicos.html', pagination=pagination)
 
+# 2. NOVA ROTA PARA EDITAR UM SERVIÇO
+@app.route('/servico/editar/<int:id>', methods=['POST'])
+@login_required
+def editar_servico(id):
+    servico = Servico.query.get_or_404(id)
+    novo_nome = request.form.get('nome_servico')
+
+    if not novo_nome:
+        flash('O nome do serviço não pode ser vazio.', 'danger')
+        return redirect(url_for('servicos_page'))
+
+    # Verifica se o novo nome já existe em outro serviço
+    servico_existente = Servico.query.filter(func.lower(Servico.nome) == func.lower(novo_nome), Servico.id != id).first()
+    if servico_existente:
+        flash(f'O nome "{novo_nome}" já está em uso por outro serviço.', 'danger')
+        return redirect(url_for('servicos_page'))
+    
+    try:
+        servico.nome = novo_nome
+        db.session.commit()
+        flash('Serviço atualizado com sucesso!', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao atualizar o serviço: {e}', 'danger')
+
+    return redirect(url_for('servicos_page'))
+
+
+# 3. NOVA ROTA PARA EXCLUIR UM SERVIÇO
+@app.route('/servico/excluir/<int:id>', methods=['POST'])
+@login_required
+def excluir_servico(id):
+    servico = Servico.query.get_or_404(id)
+    
+    # Verificação de segurança: não permite excluir serviço se ele estiver em uso
+    contrato_associado = Contrato.query.filter_by(id_servico=id).first()
+    lancamento_associado = Lancamento.query.filter_by(id_servico=id).first()
+
+    if contrato_associado or lancamento_associado:
+        flash('Não é possível excluir este serviço, pois ele já está associado a contratos ou lançamentos.', 'danger')
+        return redirect(url_for('servicos_page'))
+
+    try:
+        db.session.delete(servico)
+        db.session.commit()
+        flash('Serviço excluído com sucesso!', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao excluir o serviço: {e}', 'danger')
+        
+    return redirect(url_for('servicos_page'))
 @app.route('/usuarios', methods=['GET', 'POST'])
 @login_required
 def usuarios_page():
@@ -859,8 +967,12 @@ def usuarios_page():
         
         return redirect(url_for('usuarios_page'))
     
-    else: # Método GET
-        # ... (sua lógica de filtros e DEBUG continua igual)
+    
+    else:  # Método GET
+        # 1. Pega o número da página da URL (o padrão é a página 1)
+        page = request.args.get('page', 1, type=int)
+
+        # A lógica de filtros continua a mesma
         nome_filtro = request.args.get('nome')
         papel_id_filtro = request.args.get('id_papel', type=int)
         query = User.query
@@ -871,21 +983,23 @@ def usuarios_page():
         if papel_id_filtro:
             query = query.filter_by(id_papel=papel_id_filtro)
         
-        usuarios_filtrados = query.order_by(User.nome_completo).all()
+        # 2. Substituímos .all() por .paginate() para dividir em páginas
+        #    Vamos mostrar 15 utilizadores por página, por exemplo.
+        pagination = query.order_by(User.nome_completo).paginate(
+            page=page, per_page=15, error_out=False
+        )
 
-        # --- BUSCA DE DADOS PARA OS FORMULÁRIOS ---
+        # Busca de dados para os formulários de filtro e criação (continua igual)
         todos_papeis = Papel.query.order_by(Papel.nome).all()
         todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
-        # ADICIONADO: Busca todas as permissões para popular os checkboxes no modal
-        todas_permissoes = Permissao.query.order_by(Permissao.descricao).all() 
+        todas_permissoes = Permissao.query.order_by(Permissao.descricao).all()
 
+        # 3. Enviamos o objeto 'pagination' completo para o template
         return render_template('usuarios.html', 
-                               usuarios=usuarios_filtrados, 
+                               pagination=pagination,  # <-- MUDANÇA AQUI
                                operadoras=todas_operadoras,
                                papeis=todos_papeis,
-                               # ADICIONADO: Passa a lista de permissões para o template
                                permissoes=todas_permissoes)
-
 @app.route('/usuario/editar/<int:id>', methods=['GET', 'POST'])
 @login_required
 def editar_usuario_page(id):
@@ -1069,7 +1183,24 @@ def importar_lancamentos():
         
         elif nome_arquivo.endswith(('.xls', '.xlsx')):
             flash("Processando planilha Excel...", "info")
-            df = pd.read_excel(arquivo)
+            df = None # Inicializa o DataFrame como nulo
+            try:
+                # Tenta primeiro ler como um ficheiro .xlsx moderno
+                df = pd.read_excel(arquivo, engine='openpyxl')
+            except Exception:
+                # Se falhar, volta ao início do ficheiro para uma nova tentativa
+                arquivo.seek(0) 
+                try:
+                    # Tenta ler como um ficheiro .xls antigo
+                    df = pd.read_excel(arquivo, engine='xlrd')
+                except Exception as e:
+                    # Se ambos falharem, lança um erro claro
+                    raise ValueError(f"Não foi possível ler o ficheiro Excel. Verifique o formato. Erro: {e}")
+            
+            # Garante que o df foi criado com sucesso antes de prosseguir
+            if df is None:
+                 raise ValueError("Ocorreu um erro inesperado e a planilha não pôde ser lida.")
+
             df.columns = [normalizar_texto(col) for col in df.columns]
 
             if operadora.metodo_calculo == 'Por Senha':
@@ -1098,17 +1229,34 @@ def importar_lancamentos():
                 soma_detalhada = df_unicos.groupby(['PROFISSIONAL'] + colunas_base).size().reset_index(name='QUANTIDADE')
 
             else: # Método 'Total'
-                flash(f"Operadora '{operadora.nome}' usa cálculo Total de Lançamentos.", 'info')
-                if 'AUDITOR' not in df.columns and 'FATURISTA' not in df.columns:
-                    raise ValueError("A planilha precisa ter as colunas 'AUDITOR' e/ou 'FATURISTA'.")
+                    flash(f"Operadora '{operadora.nome}' usa cálculo Total de Lançamentos.", 'info')
+                    if 'AUDITOR' not in df.columns and 'FATURISTA' not in df.columns:
+                        raise ValueError("A planilha precisa ter as colunas 'AUDITOR' e/ou 'FATURISTA'.")
 
-                colunas_base = ['ESTADO'] if 'ESTADO' in df.columns else []
-                soma_auditores = df.groupby(['AUDITOR'] + colunas_base).size() if 'AUDITOR' in df.columns else pd.Series()
-                soma_faturistas = df.groupby(['FATURISTA'] + colunas_base).size() if 'FATURISTA' in df.columns else pd.Series()
-                soma_auditores.index.names = ['PROFISSIONAL'] + colunas_base
-                soma_faturistas.index.names = ['PROFISSIONAL'] + colunas_base
-                soma_total = soma_auditores.add(soma_faturistas, fill_value=0)
-                soma_detalhada = soma_total.reset_index(name='QUANTIDADE')
+                    # --- NOVA LÓGICA (MAIS SIMPLES E ROBUSTA) ---
+                    colunas_base = ['ESTADO'] if 'ESTADO' in df.columns else []
+                    dfs_para_somar = []
+
+                    # Processa auditores se a coluna existir
+                    if 'AUDITOR' in df.columns:
+                        # Seleciona apenas as colunas necessárias e remove linhas onde o auditor é nulo
+                        df_auditores = df[['AUDITOR'] + colunas_base].dropna(subset=['AUDITOR']).copy()
+                        df_auditores.rename(columns={'AUDITOR': 'PROFISSIONAL'}, inplace=True)
+                        dfs_para_somar.append(df_auditores)
+
+                    # Processa faturistas se a coluna existir
+                    if 'FATURISTA' in df.columns:
+                        # Seleciona apenas as colunas necessárias e remove linhas onde o faturista é nulo
+                        df_faturistas = df[['FATURISTA'] + colunas_base].dropna(subset=['FATURISTA']).copy()
+                        df_faturistas.rename(columns={'FATURISTA': 'PROFISSIONAL'}, inplace=True)
+                        dfs_para_somar.append(df_faturistas)
+                    
+                    # Concatena os dataframes e faz um único groupby
+                    if dfs_para_somar:
+                        df_completo = pd.concat(dfs_para_somar)
+                        soma_detalhada = df_completo.groupby(['PROFISSIONAL'] + colunas_base).size().reset_index(name='QUANTIDADE')
+                    else:
+                        soma_detalhada = pd.DataFrame(columns=['PROFISSIONAL'] + colunas_base + ['QUANTIDADE'])
         else:
             raise ValueError("Formato de arquivo não suportado. Por favor, envie .xls, .xlsx ou .pdf")
 
@@ -1272,12 +1420,10 @@ def excluir_lancamento(id):
 @app.route('/financeiro')
 @login_required
 def financeiro_page():
-    # Pega o número da página da URL, o padrão é a página 1
+    # --- LÓGICA DE FILTROS E PAGINAÇÃO (EXISTENTE) ---
     page = request.args.get('page', 1, type=int)
-    
     query = Lancamento.query
     
-    # Lógica de filtros (continua a mesma)
     data_inicio_str = request.args.get('data_inicio')
     data_fim_str = request.args.get('data_fim')
     profissional_id = request.args.get('profissional_id', type=int)
@@ -1300,34 +1446,58 @@ def financeiro_page():
     if status_filtro: 
         query = query.filter_by(status_aprovacao=status_filtro)
 
-    # --- A MUDANÇA PRINCIPAL ESTÁ AQUI ---
-    # Trocamos .all() por .paginate()
     pagination = query.order_by(Lancamento.data.desc()).paginate(
         page=page, per_page=15, error_out=False
     )
-    lancamentos_filtrados = pagination.items
-
-    # A lógica de KPIs agora roda sobre os itens da página atual
+    
     kpis = {'Pendente': {'count': 0, 'valor': 0.0}, 'Aprovado': {'count': 0, 'valor': 0.0}, 'Reprovado': {'count': 0, 'valor': 0.0}, 'Pago': {'count':0, 'valor':0.0}}
-    # Para os KPIs continuarem mostrando o TOTAL, vamos recalcular a query sem paginação
-    kpi_query = query # Usa a mesma query com filtros
-    kpi_results = db.session.query(
-        Lancamento.status_aprovacao, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)
-    ).select_from(kpi_query.subquery()).group_by(Lancamento.status_aprovacao).all()
+    kpi_results = query.with_entities(
+        Lancamento.status_aprovacao, 
+        func.count(Lancamento.id), 
+        func.sum(Lancamento.valor_total_repasse)
+    ).group_by(Lancamento.status_aprovacao).all()
 
     for status, count, valor in kpi_results:
         if status in kpis:
             kpis[status]['count'] = count
             kpis[status]['valor'] = float(valor or 0.0)
 
-    # Busca de dados para os menus de filtro
+    # --- INÍCIO DA NOVA LÓGICA: RESUMO DE PAGAMENTOS ---
+    # 1. Cria uma query base para o resumo, buscando apenas lançamentos "Aprovados"
+    resumo_query = db.session.query(
+        User.nome_completo,
+        func.sum(Lancamento.valor_total_repasse).label('total_a_pagar'),
+        func.count(Lancamento.id).label('qtde_lancamentos')
+    ).join(User, Lancamento.id_user == User.id).filter(
+        Lancamento.status_aprovacao == 'Aprovado'
+    )
+
+    # 2. Aplica os mesmos filtros da página (exceto o de status, que é fixo "Aprovado")
+    if data_inicio_str:
+        resumo_query = resumo_query.filter(Lancamento.data >= data_inicio)
+    if data_fim_str:
+        resumo_query = resumo_query.filter(Lancamento.data <= data_fim)
+    if profissional_id:
+        resumo_query = resumo_query.filter(Lancamento.id_user == profissional_id)
+    if operadora_id_filtro:
+        resumo_query = resumo_query.filter(Lancamento.id_operadora == operadora_id_filtro)
+    if servico_id_filtro:
+        resumo_query = resumo_query.filter(Lancamento.id_servico == servico_id_filtro)
+
+    # 3. Agrupa os resultados por profissional
+    resumo_pagamentos = resumo_query.group_by(User.id, User.nome_completo).order_by(
+        User.nome_completo
+    ).all()
+    # --- FIM DA NOVA LÓGICA ---
+
     todos_profissionais = User.query.order_by(User.nome_completo).all()
     todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
     todos_servicos = Servico.query.order_by(Servico.nome).all()
     
     return render_template('financeiro.html', 
-                           pagination=pagination, # Enviando o objeto de paginação
+                           pagination=pagination,
                            kpis=kpis,
+                           resumo_pagamentos=resumo_pagamentos, # <-- Enviando os novos dados para a página
                            operadoras=todas_operadoras, 
                            servicos=todos_servicos,
                            profissionais=todos_profissionais)
@@ -1544,7 +1714,6 @@ def importar_usuarios():
         return redirect(url_for('usuarios_page'))
 
     try:
-        df = None
         try:
             df = pd.read_excel(arquivo, engine='openpyxl')
         except Exception:
@@ -1552,45 +1721,66 @@ def importar_usuarios():
             df = pd.read_excel(arquivo, engine='xlrd')
 
         df.columns = [str(col).upper().strip() for col in df.columns]
+
+        # --- INÍCIO DA LÓGICA DE LIMPEZA DE DADOS ---
+        # 1. Remove quaisquer linhas que estejam completamente vazias
+        df.dropna(how='all', inplace=True)
+
+        # 2. Converte todas as colunas para string para remover espaços
+        for col in ['NOME_COMPLETO', 'CPF', 'EMAIL', 'USERNAME', 'PAPEL']:
+            if col in df.columns:
+                df[col] = df[col].astype(str).str.strip()
+
+        # 3. Substitui valores vazios ou 'nan' por None, que o SQLAlchemy entende
+        df.replace({'': None, 'nan': None, np.nan: None}, inplace=True)
+        # --- FIM DA LÓGICA DE LIMPEZA ---
         
+        todos_papeis = {papel.nome.upper(): papel for papel in Papel.query.all()}
         usuarios_criados = 0
         usuarios_ignorados = 0
 
         for index, row in df.iterrows():
             email = row.get('EMAIL')
             username = row.get('USERNAME')
-            cpf = str(row.get('CPF'))
-
-            # Validação: Verifica se algum dos campos únicos já existe
-            if User.query.filter_by(email=email).first() or \
-               User.query.filter_by(username=username).first() or \
-               User.query.filter_by(cpf=cpf).first():
+            cpf = row.get('CPF')
+            nome_papel_planilha = str(row.get('PAPEL')).upper() if row.get('PAPEL') else None
+            
+            # Pula a linha se os campos essenciais estiverem vazios após a limpeza
+            if not all([email, username, cpf, nome_papel_planilha]):
                 usuarios_ignorados += 1
-                continue # Pula para a próxima linha da planilha
+                flash(f"Aviso: Linha {index + 2} da planilha com dados essenciais em falta. Utilizador ignorado.", "warning")
+                continue
 
-            # Se passou na validação, cria o novo usuário
+            if User.query.filter((User.email == email) | (User.username == username) | (User.cpf == cpf)).first():
+                usuarios_ignorados += 1
+                flash(f"Aviso: Utilizador na linha {index + 2} ({email}) já existe e foi ignorado.", "warning")
+                continue
+            
+            papel = todos_papeis.get(nome_papel_planilha)
+            if not papel:
+                usuarios_ignorados += 1
+                flash(f"Aviso: O Papel '{row.get('PAPEL')}' na linha {index + 2} não foi encontrado. Utilizador ignorado.", "warning")
+                continue
+            
             novo_usuario = User(
                 nome_completo=row.get('NOME_COMPLETO'),
                 cpf=cpf,
                 email=email,
                 username=username,
-                tipo_usuario=row.get('TIPO_USUARIO'),
-                status='Ativo' # Define status como Ativo por padrão
+                status='Ativo',
+                id_papel=papel.id
             )
-            # Define a senha padrão (ex: o CPF do usuário)
-            novo_usuario.set_password(cpf)
+            novo_usuario.set_password(str(cpf))
             
             db.session.add(novo_usuario)
             usuarios_criados += 1
 
         db.session.commit()
         
-        mensagem_sucesso = f"{usuarios_criados} usuário(s) importado(s) com sucesso!"
-        flash(mensagem_sucesso, 'success')
-
+        if usuarios_criados > 0:
+            flash(f"{usuarios_criados} utilizador(es) importado(s) com sucesso!", 'success')
         if usuarios_ignorados > 0:
-            mensagem_aviso = f"{usuarios_ignorados} usuário(s) foram ignorados por já existirem (e-mail, username ou CPF duplicado)."
-            flash(mensagem_aviso, 'warning')
+            flash(f"{usuarios_ignorados} utilizador(es) foram ignorados por erros ou por já existirem.", 'warning')
 
     except Exception as e:
         db.session.rollback()
@@ -1825,13 +2015,11 @@ def aprovar_lancamento(id):
         lancamento.motivo_reprovacao = None
         lancamento.data_aprovacao = datetime.utcnow()
         
-        # --- INÍCIO DO CÓDIGO NOVO ---
-        # Gera uma notificação para o profissional que fez o lançamento.
         mensagem = f"Boas notícias! O seu lançamento de R$ {lancamento.valor_total_repasse:.2f} para '{lancamento.operadora.nome}' foi APROVADO."
-        # O destino é a página financeira, onde ele pode ver o lançamento aprovado.
         url = url_for('financeiro_page', status='Aprovado', _external=True)
-        criar_notificacao(lancamento.id_user, mensagem, url_destino=url)
-        # --- FIM DO CÓDIGO NOVO ---
+        
+        # A correção está aqui: trocamos 'url_destino' por 'link'
+        criar_notificacao(lancamento.id_user, mensagem, link=url)
         
         detalhes_log = f'Aprovou o lançamento #{lancamento.id} para "{lancamento.user.username}".'
         registrar_log('APROVACAO_LANCAMENTO', detalhes_log)
@@ -1853,13 +2041,11 @@ def reprovar_lancamento(id):
         lancamento.motivo_reprovacao = motivo
         lancamento.data_aprovacao = datetime.utcnow()
 
-        # --- INÍCIO DO CÓDIGO NOVO ---
-        # Gera uma notificação para o profissional.
         mensagem = f"Atenção: O seu lançamento de R$ {lancamento.valor_total_repasse:.2f} para '{lancamento.operadora.nome}' foi REPROVADO. Motivo: {motivo}"
-        # O destino é a página de lançamentos, onde ele pode corrigir ou ver o erro.
         url = url_for('lancamentos_page', _external=True)
-        criar_notificacao(lancamento.id_user, mensagem, url_destino=url)
-        # --- FIM DO CÓDIGO NOVO ---
+        
+        # A correção está aqui também: trocamos 'url_destino' por 'link'
+        criar_notificacao(lancamento.id_user, mensagem, link=url)
         
         db.session.commit()
         flash('Lançamento reprovado com sucesso.', 'success')
@@ -2282,5 +2468,8 @@ def processar_chat():
         ai_response = "Você pode adicionar um lançamento individualmente na tela 'Lançar Repasse', no card 'Lançamento Manual'. Preencha os dados e clique em 'Adicionar Lançamento'."
 
     return jsonify({'reply': ai_response})
+@app.context_processor
+def inject_now():
+    return {'now': datetime.utcnow()}
 if __name__ == '__main__':
     app.run(debug=True)

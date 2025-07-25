@@ -1,0 +1,14 @@
+# Ficheiro para ignorar ficheiros e pastas do Git
+
+# Ambiente Virtual
+venv/
+
+# Ficheiro de segredos
+.env
+
+# Ficheiros de cache do Python
+__pycache__/
+*.pyc
+
+# Banco de dados SQLite (se ainda existir)
+*.db
