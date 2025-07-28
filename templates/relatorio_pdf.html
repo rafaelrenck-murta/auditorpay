@@ -4,85 +4,75 @@
     <meta charset="UTF-8">
     <title>Relatório Financeiro</title>
     <style>
-        /* Estilos básicos para o PDF */
-        @page {
-            size: A4;
-            margin: 1.5cm;
-        }
-        body {
-            font-family: 'Inter', sans-serif; /* Usamos a mesma fonte */
-            font-size: 10pt;
-            color: #333;
-        }
-        h1 {
-            color: #111;
-            text-align: center;
-            border-bottom: 2px solid #333;
-            padding-bottom: 10px;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 20px;
-        }
-        th, td {
-            border: 1px solid #ccc;
-            padding: 8px;
-            text-align: left;
-        }
-        thead {
-            background-color: #f2f2f2;
-            font-weight: bold;
-        }
-        tbody tr:nth-child(even) {
-            background-color: #f9f9f9;
-        }
+        @page { size: A4; margin: 1.5cm; }
+        body { font-family: 'Inter', sans-serif; font-size: 10pt; color: #333; }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #20847D; padding-bottom: 1rem; }
+        .header .logo { max-width: 150px; }
+        .header .company-info { text-align: right; font-size: 8pt; color: #666; }
+        h1 { color: #20847D; font-size: 18pt; margin: 1rem 0; }
+        h2 { font-size: 14pt; border-bottom: 1px solid #ccc; padding-bottom: 0.5rem; margin-top: 2rem; margin-bottom: 1rem; }
+        .info-section { background-color: #F4F7F6; padding: 1rem; border-radius: 8px; margin-bottom: 2rem; }
+        .info-section p { margin: 0; padding: 0.2rem 0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+        th, td { border: 1px solid #ccc; padding: 0.6rem; text-align: left; }
+        th { background-color: #E6F3F2; font-size: 9pt; }
+        tbody tr:nth-child(even) { background-color: #f9f9f9; }
+        .total-row td { font-weight: bold; background-color: #E6F3F2; }
+        .text-right { text-align: right; }
+        .footer { position: fixed; bottom: -1cm; left: 0; right: 0; text-align: center; font-size: 8pt; color: #888; }
     </style>
 </head>
 <body>
-    <header>
-        <h1>Relatório Financeiro de Lançamentos</h1>
-    </header>
-    <main>
-        <p>Relatório gerado em: {{ data_hoje }}</p>
-        
-        <h3>Filtros Aplicados:</h3>
-        <ul>
-            {% for filtro in filtros_aplicados %}
-                <li><strong>{{ filtro.nome }}:</strong> {{ filtro.valor }}</li>
-            {% endfor %}
-        </ul>
+    <div class="footer">
+        AuditorPay - Relatório gerado em {{ data_hoje }}
+    </div>
 
-        <table>
-            <thead>
-                <tr>
-                    <th>Data</th>
-                    <th>Profissional</th>
-                    <th>Operadora</th>
-                    <th>Serviço</th>
-                    <th>Qtd.</th>
-                    <th>Valor Total</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for lancamento in resultados %}
-                <tr>
-                    <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
-                    <td>{{ lancamento.user.nome_completo }}</td>
-                    <td>{{ lancamento.operadora.nome }}</td>
-                    <td>{{ lancamento.servico.nome }}</td>
-                    <td>{{ lancamento.quantidade }}</td>
-                    <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
-                    <td>{{ lancamento.status_aprovacao }}</td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="7" style="text-align: center;">Nenhum dado encontrado.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </main>
+    <div class="header">
+        <div>
+            <img src="{{ logo_path }}" alt="Logo" class="logo">
+        </div>
+        <div class="company-info">
+            <strong>Murta Consultoria Gestão e Auditoria</strong><br>
+            Av. Republica do Libano, 251, RioMar Trade Center<br>
+            Recife - PE<br>
+            contato@murtaconsultoria.com.br
+        </div>
+    </div>
+
+    <h1>Relatório Financeiro de Lançamentos</h1>
+    
+    <h2>Resultados Detalhados</h2>
+    
+    <table>
+        <thead>
+            <tr>
+                <th>Data</th>
+                <th>Profissional</th>
+                <th>Operadora</th>
+                <th>Serviço</th>
+                <th class="text-right">Qtd.</th>
+                <th class="text-right">Valor Total</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for lancamento in resultados %}
+            <tr>
+                <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
+                <td>{{ lancamento.user.nome_completo }}</td>
+                <td>{{ lancamento.operadora.nome }}</td>
+                <td>{{ lancamento.servico.nome }}</td>
+                <td class="text-right">{{ lancamento.quantidade }}</td>
+                <td class="text-right">R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
+                <td>{{ lancamento.status_aprovacao }}</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="7" style="text-align: center;">Nenhum dado encontrado para os filtros aplicados.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
 </body>
 </html>

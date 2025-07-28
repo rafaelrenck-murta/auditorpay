@@ -1,0 +1,18 @@
+# Ficheiro .dockerignore
+
+# Ignora o ambiente virtual
+venv/
+.venv/
+
+# Ignora os ficheiros de segredos
+.env
+.env.docker
+
+# Ignora ficheiros de cache do Python
+__pycache__/
+*.pyc
+
+# Ignora ficheiros do Git e VSCode
+.git
+.gitignore
+.vscode/

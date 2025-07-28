@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>{% block title %}{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pdf_style.css', _external=True) }}">
+</head>
+<body>
+    <div class="pdf-document">
+        
+        <div class="footer">
+            AuditorPay - Gerado em {{ data_hoje }}
+        </div>
+
+        <div class="header">
+            <div>
+                <img src="{{ url_for('static', filename='img/logo.png', _external=True) }}" alt="Logo" class="logo">
+            </div>
+            <div class="company-info">
+                <strong>Murta Consultoria Gestão e Auditoria</strong><br>
+                Av. Republica do Libano, 251, RioMar Trade Center<br>
+                Recife - PE<br>
+                contato@murtaconsultoria.com.br
+            </div>
+        </div>
+
+        <main>
+            {% block content %}{% endblock %}
+        </main>
+
+    </div>
+</body>
+</html>

@@ -2,7 +2,7 @@ import os
 import io
 import calendar
 from datetime import datetime
-from flask import Flask, render_template, request, redirect, url_for, flash, send_file, Response, abort, session
+from flask import Flask, render_template, request, redirect, url_for, flash, send_file, Response, abort, session, jsonify
 from flask_sqlalchemy import SQLAlchemy
 import pandas as pd
 from flask_migrate import Migrate
@@ -21,6 +21,8 @@ import zipfile
 from flask import jsonify
 import numpy as np
 from dotenv import load_dotenv
+from flask import current_app
+import pathlib
 load_dotenv()
 # LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
 LISTA_UFS = [
@@ -1504,51 +1506,108 @@ def financeiro_page():
 @app.route('/relatorios')
 @login_required
 def relatorios_page():
-    # Pega os parâmetros de filtro da URL, incluindo o novo 'uf'
-    ref_inicio_mes = request.args.get('ref_inicio_mes', type=int)
-    ref_inicio_ano = request.args.get('ref_inicio_ano', type=int)
-    ref_fim_mes = request.args.get('ref_fim_mes', type=int)
-    ref_fim_ano = request.args.get('ref_fim_ano', type=int)
-    profissional_id = request.args.get('profissional_id', type=int)
-    operadora_id = request.args.get('operadora_id', type=int)
-    servico_id = request.args.get('servico_id', type=int)
-    status_filtro = request.args.get('status')
-    uf_filtro = request.args.get('uf') # <-- NOVO FILTRO
+    # Pega todos os parâmetros de filtro da URL
+    filtros = {
+        'ref_inicio_mes': request.args.get('ref_inicio_mes', type=int),
+        'ref_inicio_ano': request.args.get('ref_inicio_ano', type=int),
+        'ref_fim_mes': request.args.get('ref_fim_mes', type=int),
+        'ref_fim_ano': request.args.get('ref_fim_ano', type=int),
+        'profissional_id': request.args.get('profissional_id', type=int),
+        'operadora_id': request.args.get('operadora_id', type=int),
+        'servico_id': request.args.get('servico_id', type=int),
+        'status': request.args.get('status'),
+        'uf': request.args.get('uf'),
+        'group_by': request.args.get('group_by', 'detalhado')
+    }
 
-    busca_realizada = any(request.args.values())
-    query = Lancamento.query
-    
-    # Lógica de filtros de data (sem alteração)
-    if ref_inicio_mes and ref_inicio_ano:
-        data_inicio = datetime(year=ref_inicio_ano, month=ref_inicio_mes, day=1).date()
+    busca_realizada = any(f for f in filtros.values() if f is not None and f != 'detalhado')
+    query = Lancamento.query.join(User, Lancamento.id_user == User.id).join(Operadora).join(Servico)
+
+    # Lógica de Filtros
+    if filtros['ref_inicio_mes'] and filtros['ref_inicio_ano']:
+        data_inicio = datetime(year=filtros['ref_inicio_ano'], month=filtros['ref_inicio_mes'], day=1).date()
         query = query.filter(Lancamento.data >= data_inicio)
-    if ref_fim_mes and ref_fim_ano:
-        ultimo_dia = calendar.monthrange(ref_fim_ano, ref_fim_mes)[1]
-        data_fim = datetime(year=ref_fim_ano, month=ref_fim_mes, day=ultimo_dia).date()
+    if filtros['ref_fim_mes'] and filtros['ref_fim_ano']:
+        ultimo_dia = calendar.monthrange(filtros['ref_fim_ano'], filtros['ref_fim_mes'])[1]
+        data_fim = datetime(year=filtros['ref_fim_ano'], month=filtros['ref_fim_mes'], day=ultimo_dia).date()
         query = query.filter(Lancamento.data <= data_fim)
+    if filtros['profissional_id']: query = query.filter(Lancamento.id_user == filtros['profissional_id'])
+    if filtros['operadora_id']: query = query.filter(Lancamento.id_operadora == filtros['operadora_id'])
+    if filtros['servico_id']: query = query.filter(Lancamento.id_servico == filtros['servico_id'])
+    if filtros['status']: query = query.filter(Lancamento.status_aprovacao == filtros['status'])
+    if filtros['uf']: query = query.filter(Lancamento.uf == filtros['uf'])
 
-    # Outros filtros (sem alteração)
-    if profissional_id: query = query.filter_by(id_user=profissional_id)
-    if operadora_id: query = query.filter_by(id_operadora=operadora_id)
-    if servico_id: query = query.filter_by(id_servico=servico_id)
-    if status_filtro: query = query.filter_by(status_aprovacao=status_filtro)
-    
-    # --- APLICA O NOVO FILTRO DE UF ---
-    if uf_filtro:
-        query = query.filter_by(uf=uf_filtro)
-    # ------------------------------------
-    
-    resultados = query.order_by(Lancamento.data.desc()).all() if busca_realizada else []
+    headers = []
+    resultados = []
+    kpis = {}  # Inicializa o dicionário de KPIs
 
-    # Cálculo dos KPIs (sem alteração)
-    kpis_relatorio = {'total_valor': 0.0, 'total_quantidade': 0, 'total_registros': len(resultados)}
-    for r in resultados:
-        kpis_relatorio['total_valor'] += r.valor_total_repasse
-        kpis_relatorio['total_quantidade'] += r.quantidade
-    
-    # Busca de dados para os dropdowns (sem alteração)
+    if busca_realizada:
+        # --- CÁLCULO DOS KPIS (REINTEGRADO) ---
+        # Calcula os totais com base na query já filtrada
+        kpi_data = query.with_entities(
+            func.sum(Lancamento.valor_total_repasse),
+            func.sum(Lancamento.quantidade),
+            func.count(Lancamento.id)
+        ).first()
+
+        kpis = {
+            'total_valor': kpi_data[0] or 0.0,
+            'total_quantidade': kpi_data[1] or 0,
+            'total_registros': kpi_data[2] or 0
+        }
+        # --- FIM DO CÁLCULO DOS KPIS ---
+
+        # Lógica de Agrupamento Dinâmico (sem alteração)
+        group_by = filtros['group_by']
+        if group_by == 'profissional':
+            headers = ['Profissional', 'Qtd. Lançamentos', 'Valor Total']
+            resultados = query.with_entities(
+                User.nome_completo,
+                func.count(Lancamento.id),
+                func.sum(Lancamento.valor_total_repasse)
+            ).group_by(User.nome_completo).order_by(User.nome_completo).all()
+        
+        elif group_by == 'operadora':
+            headers = ['Operadora', 'Qtd. Lançamentos', 'Valor Total']
+            resultados = query.with_entities(
+                Operadora.nome,
+                func.count(Lancamento.id),
+                func.sum(Lancamento.valor_total_repasse)
+            ).group_by(Operadora.nome).order_by(Operadora.nome).all()
+
+        elif group_by == 'servico':
+            headers = ['Serviço', 'Qtd. Lançamentos', 'Valor Total']
+            resultados = query.with_entities(
+                Servico.nome,
+                func.count(Lancamento.id),
+                func.sum(Lancamento.valor_total_repasse)
+            ).group_by(Servico.nome).order_by(Servico.nome).all()
+
+        elif group_by == 'mes':
+            headers = ['Mês/Ano', 'Qtd. Lançamentos', 'Valor Total']
+            # CORREÇÃO: Trocamos strftime por date_format para compatibilidade com MySQL
+            resultados = query.with_entities(
+                func.date_format(Lancamento.data, '%Y-%m'),
+                func.count(Lancamento.id),
+                func.sum(Lancamento.valor_total_repasse)
+            ).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
+
+        else: # 'detalhado'
+            headers = ['Data', 'Profissional', 'Operadora', 'Serviço', 'Qtd', 'Valor Total', 'Status']
+            resultados = query.with_entities(
+                Lancamento.data,
+                User.nome_completo,
+                Operadora.nome,
+                Servico.nome,
+                Lancamento.quantidade,
+                Lancamento.valor_total_repasse,
+                Lancamento.status_aprovacao
+            ).order_by(Lancamento.data.desc()).all()
+            resultados = [(d.strftime('%d/%m/%Y'),) + tuple(outros) for d, *outros in resultados]
+
+    # Dados para os dropdowns dos filtros
     ano_atual = datetime.now().year
-    lista_de_anos = range(ano_atual - 2, ano_atual + 2)
+    lista_de_anos = range(ano_atual - 5, ano_atual + 2)
     profissionais = User.query.order_by(User.nome_completo).all()
     operadoras = Operadora.query.order_by(Operadora.nome).all()
     servicos = Servico.query.order_by(Servico.nome).all()
@@ -1559,17 +1618,125 @@ def relatorios_page():
                            servicos=servicos,
                            anos=lista_de_anos,
                            resultados=resultados,
+                           headers=headers,
+                           kpis=kpis,  # <-- VARIÁVEL ADICIONADA DE VOLTA
                            busca_realizada=busca_realizada,
-                           kpis=kpis_relatorio,
-                           ufs=LISTA_UFS) # <-- ADICIONADO: Envia a lista de UFs
+                           ufs=LISTA_UFS)
+@app.route('/relatorios/exportar_excel')
+@login_required
+def exportar_relatorio_excel():
+    # --- PASSO 1: RECOLHER TODOS OS FILTROS E PARÂMETROS DA URL ---
+    # Esta lógica é uma cópia exata da função relatorios_page
+    filtros = {
+        'ref_inicio_mes': request.args.get('ref_inicio_mes', type=int),
+        'ref_inicio_ano': request.args.get('ref_inicio_ano', type=int),
+        'ref_fim_mes': request.args.get('ref_fim_mes', type=int),
+        'ref_fim_ano': request.args.get('ref_fim_ano', type=int),
+        'profissional_id': request.args.get('profissional_id', type=int),
+        'operadora_id': request.args.get('operadora_id', type=int),
+        'servico_id': request.args.get('servico_id', type=int),
+        'status': request.args.get('status'),
+        'uf': request.args.get('uf'),
+        'group_by': request.args.get('group_by', 'detalhado')
+    }
+
+    query = Lancamento.query.join(User, Lancamento.id_user == User.id).join(Operadora).join(Servico)
+
+    if filtros['ref_inicio_mes'] and filtros['ref_inicio_ano']:
+        data_inicio = datetime(year=filtros['ref_inicio_ano'], month=filtros['ref_inicio_mes'], day=1).date()
+        query = query.filter(Lancamento.data >= data_inicio)
+    if filtros['ref_fim_mes'] and filtros['ref_fim_ano']:
+        ultimo_dia = calendar.monthrange(filtros['ref_fim_ano'], filtros['ref_fim_mes'])[1]
+        data_fim = datetime(year=filtros['ref_fim_ano'], month=filtros['ref_fim_mes'], day=ultimo_dia).date()
+        query = query.filter(Lancamento.data <= data_fim)
+    if filtros['profissional_id']: query = query.filter(Lancamento.id_user == filtros['profissional_id'])
+    if filtros['operadora_id']: query = query.filter(Lancamento.id_operadora == filtros['operadora_id'])
+    if filtros['servico_id']: query = query.filter(Lancamento.id_servico == filtros['servico_id'])
+    if filtros['status']: query = query.filter(Lancamento.status_aprovacao == filtros['status'])
+    if filtros['uf']: query = query.filter(Lancamento.uf == filtros['uf'])
+
+    # --- PASSO 2: EXECUTAR A MESMA LÓGICA DE AGRUPAMENTO DINÂMICO ---
+    headers = []
+    resultados = []
+    group_by = filtros['group_by']
+
+    if group_by == 'profissional':
+        headers = ['Profissional', 'Qtd. Lançamentos', 'Valor Total']
+        resultados = query.with_entities(
+            User.nome_completo,
+            func.count(Lancamento.id),
+            func.sum(Lancamento.valor_total_repasse)
+        ).group_by(User.nome_completo).order_by(User.nome_completo).all()
+    
+    elif group_by == 'operadora':
+        headers = ['Operadora', 'Qtd. Lançamentos', 'Valor Total']
+        resultados = query.with_entities(
+            Operadora.nome,
+            func.count(Lancamento.id),
+            func.sum(Lancamento.valor_total_repasse)
+        ).group_by(Operadora.nome).order_by(Operadora.nome).all()
+
+    elif group_by == 'servico':
+        headers = ['Serviço', 'Qtd. Lançamentos', 'Valor Total']
+        resultados = query.with_entities(
+            Servico.nome,
+            func.count(Lancamento.id),
+            func.sum(Lancamento.valor_total_repasse)
+        ).group_by(Servico.nome).order_by(Servico.nome).all()
+
+    elif group_by == 'mes':
+        headers = ['Mês/Ano', 'Qtd. Lançamentos', 'Valor Total']
+        # CORREÇÃO: Trocamos strftime por date_format para compatibilidade com MySQL
+        resultados = query.with_entities(
+            func.date_format(Lancamento.data, '%Y-%m'),
+            func.count(Lancamento.id),
+            func.sum(Lancamento.valor_total_repasse)
+        ).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
+
+    else: # 'detalhado'
+        headers = ['Data', 'Profissional', 'Operadora', 'Serviço', 'Qtd', 'Valor Total', 'Status']
+        resultados = query.with_entities(
+            Lancamento.data,
+            User.nome_completo,
+            Operadora.nome,
+            Servico.nome,
+            Lancamento.quantidade,
+            Lancamento.valor_total_repasse,
+            Lancamento.status_aprovacao
+        ).order_by(Lancamento.data.desc()).all()
+    
+    # --- PASSO 3: GERAR O FICHEIRO EXCEL EM MEMÓRIA ---
+    df = pd.DataFrame(resultados, columns=headers)
+    
+    # Formata a coluna de data se for a visão detalhada, para ficar mais legível no Excel
+    if group_by == 'detalhado' and 'Data' in df.columns:
+        df['Data'] = pd.to_datetime(df['Data']).dt.strftime('%d/%m/%Y')
+
+    # Cria um buffer de bytes em memória para o ficheiro Excel
+    output = io.BytesIO()
+    # Usa um ExcelWriter para poder desativar a escrita do índice do pandas, que é desnecessário
+    with pd.ExcelWriter(output, engine='openpyxl') as writer:
+        df.to_excel(writer, index=False, sheet_name='Relatorio')
+    
+    # Volta para o início do buffer para que o Flask o possa ler
+    output.seek(0)
+    
+    # Cria um nome de ficheiro dinâmico
+    nome_ficheiro = f"relatorio_{filtros['group_by']}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+
+    # --- PASSO 4: ENVIAR O FICHEIRO PARA DOWNLOAD ---
+    return send_file(
+        output,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name=nome_ficheiro)
 @app.route('/relatorios/exportar_pdf')
-@login_required # Garanta que a rota está protegida
+@login_required
 def exportar_relatorio_pdf():
     try:
-        # --- INÍCIO DA LÓGICA DE FILTRAGEM (COPIADA E COLADA DA ROTA DE RELATÓRIOS) ---
+        # --- LÓGICA DE FILTRAGEM (COPIADA DO SEU CÓDIGO) ---
         query = Lancamento.query
         
-        # Pega os parâmetros de filtro da URL
         ref_inicio_mes = request.args.get('ref_inicio_mes', type=int)
         ref_inicio_ano = request.args.get('ref_inicio_ano', type=int)
         ref_fim_mes = request.args.get('ref_fim_mes', type=int)
@@ -1592,27 +1759,33 @@ def exportar_relatorio_pdf():
         if operadora_id: query = query.filter_by(id_operadora=operadora_id)
         if servico_id: query = query.filter_by(id_servico=servico_id)
         if status_filtro: query = query.filter_by(status_aprovacao=status_filtro)
-        # --- FIM DA LÓGICA DE FILTRAGEM ---
-
+        
         resultados = query.order_by(Lancamento.data.desc()).all()
         
-        # Lógica para mostrar os filtros aplicados no cabeçalho do PDF
-        filtros_aplicados = []
-        if profissional_id: filtros_aplicados.append(f"Profissional: {User.query.get(profissional_id).nome_completo}")
-        if operadora_id: filtros_aplicados.append(f"Operadora: {Operadora.query.get(operadora_id).nome}")
-        # (Adicione outros filtros aqui se desejar)
+        # --- LÓGICA DA LOGO ATUALIZADA ---
+        # 1. Cria o caminho para a logo de forma robusta
+        logo_path_obj = pathlib.Path(current_app.root_path) / 'static' / 'img' / 'sua_logo.png'
+
+        # 2. Converte o caminho para um URI de arquivo (ex: file:///C:/...)
+        logo_uri = logo_path_obj.as_uri()
         
+        # 3. PASSO DE DEBUG: Imprime o URI no seu terminal para vermos o resultado
+        print(f"DEBUG: O URI da logo gerado foi: {logo_uri}")
+
         html_para_pdf = render_template('relatorio_pdf.html', 
-                                       resultados=resultados, 
-                                       filtros_aplicados=filtros_aplicados, 
-                                       data_hoje=datetime.now().strftime('%d/%m/%Y'))
+                                          resultados=resultados, 
+                                          data_hoje=datetime.now().strftime('%d/%m/%Y'),
+                                          logo_path=logo_uri) # <-- Passamos o novo URI para o template
         
+        # Supondo que você use WeasyPrint
+        from weasyprint import HTML
         return render_pdf(HTML(string=html_para_pdf))
         
     except Exception as e:
         print(f"Erro ao gerar PDF: {e}")
         flash("Ocorreu um erro ao gerar o relatório em PDF.", "danger")
         return redirect(url_for('relatorios_page'))
+
 @app.route('/lancamento/marcar_pago/<int:id>', methods=['POST'])
 def marcar_pago(id):
     lancamento = Lancamento.query.get_or_404(id)
@@ -2350,38 +2523,46 @@ def revisar_importacao():
 @app.route('/relatorios/extrato_profissional')
 @login_required
 def extrato_profissional_pdf():
-    # Pega os filtros da URL
-    profissional_id = request.args.get('profissional_id', type=int)
-    data_inicio_str = request.args.get('data_inicio')
-    data_fim_str = request.args.get('data_fim')
+    try:
+        # Pega os filtros da URL
+        profissional_id = request.args.get('profissional_id', type=int)
+        data_inicio_str = request.args.get('data_inicio')
+        data_fim_str = request.args.get('data_fim')
 
-    if not profissional_id:
-        flash("É necessário selecionar um profissional para gerar o extrato.", "warning")
+        if not profissional_id:
+            flash("É necessário selecionar um profissional para gerar o extrato.", "warning")
+            return redirect(url_for('relatorios_page'))
+
+        profissional = User.query.get_or_404(profissional_id)
+        query = Lancamento.query.filter_by(id_user=profissional_id, status_aprovacao='Pago')
+
+        if data_inicio_str:
+            data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
+            query = query.filter(Lancamento.data_aprovacao >= data_inicio)
+        if data_fim_str:
+            data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
+            query = query.filter(Lancamento.data_aprovacao <= data_fim)
+
+        lancamentos_pagos = query.order_by(Lancamento.data_aprovacao.asc()).all()
+
+        total_pago = sum(l.valor_total_repasse for l in lancamentos_pagos)
+
+        # A lógica da logo foi removida daqui, pois agora será tratada diretamente no HTML.
+        html_para_pdf = render_template('extrato_profissional_pdf.html',
+                                      profissional=profissional,
+                                      lancamentos=lancamentos_pagos,
+                                      total_pago=total_pago,
+                                      data_inicio=data_inicio_str or "Início",
+                                      data_fim=data_fim_str or "Fim",
+                                      data_hoje=datetime.now().strftime('%d/%m/%Y'))
+        
+        from weasyprint import HTML
+        return render_pdf(HTML(string=html_para_pdf))
+
+    except Exception as e:
+        print(f"Erro ao gerar extrato PDF: {e}")
+        flash("Ocorreu um erro ao gerar o extrato em PDF.", "danger")
         return redirect(url_for('relatorios_page'))
-
-    profissional = User.query.get_or_404(profissional_id)
-    query = Lancamento.query.filter_by(id_user=profissional_id, status_aprovacao='Pago')
-
-    if data_inicio_str:
-        data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
-        query = query.filter(Lancamento.data_aprovacao >= data_inicio)
-    if data_fim_str:
-        data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
-        query = query.filter(Lancamento.data_aprovacao <= data_fim)
-
-    lancamentos_pagos = query.order_by(Lancamento.data_aprovacao.asc()).all()
-
-    total_pago = sum(l.valor_total_repasse for l in lancamentos_pagos)
-
-    html_para_pdf = render_template('extrato_profissional_pdf.html',
-                                  profissional=profissional,
-                                  lancamentos=lancamentos_pagos,
-                                  total_pago=total_pago,
-                                  data_inicio=data_inicio_str or "Início",
-                                  data_fim=data_fim_str or "Fim",
-                                  data_hoje=datetime.now().strftime('%d/%m/%Y'))
-    
-    return render_pdf(HTML(string=html_para_pdf))
 @app.route('/relatorios/extratos_lote')
 @login_required
 def extratos_lote_zip():
@@ -2471,5 +2652,102 @@ def processar_chat():
 @app.context_processor
 def inject_now():
     return {'now': datetime.utcnow()}
+@app.route('/api/relatorios')
+@login_required
+def api_relatorios():
+    """
+    Endpoint de API que retorna os dados do relatório em formato JSON.
+    Aceita os mesmos filtros e parâmetros de agrupamento que a página de relatórios.
+    """
+    try:
+        # --- PASSO 1: RECOLHER TODOS OS FILTROS (LÓGICA IDÊNTICA À ANTERIOR) ---
+        filtros = {
+            'ref_inicio_mes': request.args.get('ref_inicio_mes', type=int),
+            'ref_inicio_ano': request.args.get('ref_inicio_ano', type=int),
+            'ref_fim_mes': request.args.get('ref_fim_mes', type=int),
+            'ref_fim_ano': request.args.get('ref_fim_ano', type=int),
+            'profissional_id': request.args.get('profissional_id', type=int), # Este é um único ID para filtro, não a lista
+            'operadora_id': request.args.get('operadora_id', type=int),
+            'servico_id': request.args.get('servico_id', type=int),
+            'status': request.args.get('status'),
+            'uf': request.args.get('uf'),
+            'group_by': request.args.get('group_by', 'detalhado')
+        }
+
+        query = Lancamento.query.join(User, Lancamento.id_user == User.id).join(Operadora).join(Servico)
+
+        if filtros['ref_inicio_mes'] and filtros['ref_inicio_ano']:
+            data_inicio = datetime(year=filtros['ref_inicio_ano'], month=filtros['ref_inicio_mes'], day=1).date()
+            query = query.filter(Lancamento.data >= data_inicio)
+        if filtros['ref_fim_mes'] and filtros['ref_fim_ano']:
+            ultimo_dia = calendar.monthrange(filtros['ref_fim_ano'], filtros['ref_fim_mes'])[1]
+            data_fim = datetime(year=filtros['ref_fim_ano'], month=filtros['ref_fim_mes'], day=ultimo_dia).date()
+            query = query.filter(Lancamento.data <= data_fim)
+        if filtros['profissional_id']: query = query.filter(Lancamento.id_user == filtros['profissional_id'])
+        if filtros['operadora_id']: query = query.filter(Lancamento.id_operadora == filtros['operadora_id'])
+        if filtros['servico_id']: query = query.filter(Lancamento.id_servico == filtros['servico_id'])
+        if filtros['status']: query = query.filter(Lancamento.status_aprovacao == filtros['status'])
+        if filtros['uf']: query = query.filter(Lancamento.uf == filtros['uf'])
+
+        # --- PASSO 2: EXECUTAR A LÓGICA DE AGRUPAMENTO (COM A SOMA CORRIGIDA) ---
+        headers = []
+        resultados_query = []
+        group_by = filtros['group_by']
+
+        # Converte a lista de campos de agrupamento para um set para busca rápida
+        group_by_fields = set(request.args.getlist('group_by'))
+        if 'detalhado' in group_by_fields or not group_by_fields:
+             group_by_fields = {'detalhado'}
+
+        # Lógica de agrupamento múltiplo (não usada agora, mas pronta para o futuro)
+        if 'profissional' in group_by_fields:
+            headers = ['profissional', 'qtd_lancamentos', 'valor_total']
+            resultados_query = query.with_entities(
+                User.nome_completo,
+                func.sum(Lancamento.quantidade),  # <-- CORRIGIDO AQUI
+                func.sum(Lancamento.valor_total_repasse)
+            ).group_by(User.nome_completo).order_by(User.nome_completo).all()
+        
+        elif 'operadora' in group_by_fields:
+            headers = ['operadora', 'qtd_lancamentos', 'valor_total']
+            resultados_query = query.with_entities(
+                Operadora.nome,
+                func.sum(Lancamento.quantidade), # <-- CORRIGIDO AQUI
+                func.sum(Lancamento.valor_total_repasse)
+            ).group_by(Operadora.nome).order_by(Operadora.nome).all()
+
+        elif 'servico' in group_by_fields:
+            headers = ['servico', 'qtd_lancamentos', 'valor_total']
+            resultados_query = query.with_entities(
+                Servico.nome,
+                func.sum(Lancamento.quantidade), # <-- CORRIGIDO AQUI
+                func.sum(Lancamento.valor_total_repasse)
+            ).group_by(Servico.nome).order_by(Servico.nome).all()
+
+        elif 'mes' in group_by_fields:
+            headers = ['mes_ano', 'qtd_lancamentos', 'valor_total']
+            resultados_query = query.with_entities(
+                func.date_format(Lancamento.data, '%Y-%m'),
+                func.sum(Lancamento.quantidade), # <-- CORRIGIDO AQUI
+                func.sum(Lancamento.valor_total_repasse)
+            ).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
+        
+        else: # 'detalhado'
+            headers = ['data', 'profissional', 'operadora', 'servico', 'qtd', 'valor_total', 'status']
+            resultados_query = query.with_entities(Lancamento.data, User.nome_completo, Operadora.nome, Servico.nome, Lancamento.quantidade, Lancamento.valor_total_repasse, Lancamento.status_aprovacao).order_by(Lancamento.data.desc()).all()
+        
+        # --- PASSO 3: TRANSFORMAR OS RESULTADOS NUM FORMATO JSON AMIGÁVEL ---
+        lista_de_resultados = [dict(zip(headers, row)) for row in resultados_query]
+
+        # --- PASSO 4: RETORNAR A RESPOSTA EM JSON ---
+        return jsonify({
+            'success': True,
+            'filtros_aplicados': {k: v for k, v in filtros.items() if v is not None},
+            'resultados': lista_de_resultados
+        })
+
+    except Exception as e:
+        print(f"Erro na API de relatórios: {e}") 
+        return jsonify({'success': False, 'message': 'Ocorreu um erro interno.'}), 500
 if __name__ == '__main__':
     app.run(debug=True)

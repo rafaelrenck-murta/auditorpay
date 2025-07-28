@@ -3,7 +3,10 @@
 
 {% block content %}
     <header class="page-header">
-        <h1>Usuários</h1>
+       <h1>
+    <i data-lucide="users"></i>
+    <span>Usuários</span>
+</h1>
         <div class="header-controls">
             <form method="GET" action="{{ url_for('usuarios_page') }}">
                 <details role="list">
@@ -49,43 +52,50 @@
                     </tr>
                 </thead>
                 <tbody>
-                {% for usuario in pagination.items %}
-                    <tr>
-                        <td>
-                            <div class="user-cell-info">
-                                <span class="user-name">{{ usuario.nome_completo }}</span>
-                                <span class="user-cpf">CPF: {{ usuario.cpf }}</span>
-                            </div>
-                        </td>
-                        <td>
-                            <div class="user-cell-info">
-                                <span class="user-email">{{ usuario.email }}</span>
-                                <span class="user-username">@{{ usuario.username }}</span>
-                            </div>
-                        </td>
-                        
-                        <td>{{ usuario.papel.nome if usuario.papel else 'Sem Papel' }}</td>
-                        
-                        <td>
-                            <div class="user-status {{ usuario.status|lower }}">
-                                <span class="status-dot"></span>
-                                <span>{{ usuario.status }}</span>
-                            </div>
-                        </td>
-                        <td class="actions-cell">
-                            <a href="{{ url_for('editar_usuario_page', id=usuario.id) }}" role="button" class="btn-sm outline"><i data-lucide="edit"></i><span>Editar</span></a>
-                            <a href="{{ url_for('detalhe_usuario_page', id=usuario.id) }}" role="button" class="btn-sm outline"><i data-lucide="file-sliders"></i><span>Contratos</span></a>
-                            <a href="#" role="button" class="btn-sm btn-danger"><i data-lucide="trash-2"></i><span>Excluir</span></a>
-                        </td>
-                    </tr>
-                {% else %}
-                    <tr>
-                        <td colspan="5" style="text-align: center; padding: 2rem;">
-                            Nenhum usuário encontrado.
-                        </td>
-                    </tr>
-                {% endfor %}
-                </tbody>
+    {% for usuario in pagination.items %}
+        <tr style="--i: {{ loop.index0 }};">
+            <td>
+                <div class="user-cell-info">
+                    <span class="user-name">{{ usuario.nome_completo }}</span>
+                    <span class="user-cpf">CPF: {{ usuario.cpf }}</span>
+                </div>
+            </td>
+            <td>
+                <div class="user-cell-info">
+                    <span class="user-email">{{ usuario.email }}</span>
+                    <span class="user-username">@{{ usuario.username }}</span>
+                </div>
+            </td>
+            
+            <td>{{ usuario.papel.nome if usuario.papel else 'Sem Papel' }}</td>
+            
+            <td>
+                <div class="user-status {{ usuario.status|lower }}">
+                    <span class="status-dot"></span>
+                    <span>{{ usuario.status }}</span>
+                </div>
+            </td>
+
+            <td class="actions-cell">
+    <a href="{{ url_for('editar_usuario_page', id=usuario.id) }}" role="button" class="btn-sm outline" title="Editar Usuário">
+        <i data-lucide="edit"></i><span>Editar</span>
+    </a>
+    <a href="{{ url_for('detalhe_usuario_page', id=usuario.id) }}" role="button" class="btn-sm outline" title="Ver Contratos">
+        <i data-lucide="file-sliders"></i><span>Contratos</span>
+    </a>
+    <a href="#" role="button" class="btn-sm btn-danger" title="Excluir Usuário">
+        <i data-lucide="trash-2"></i><span>Excluir</span>
+    </a>
+</td>
+        </tr>
+    {% else %}
+        <tr>
+            <td colspan="5" style="text-align: center; padding: 2rem;">
+                Nenhum usuário encontrado.
+            </td>
+        </tr>
+    {% endfor %}
+</tbody>
             </table>
             <nav aria-label="Navegação das páginas de utilizadores">
   
@@ -168,8 +178,14 @@
             </div>
             
             <footer class="form-footer">
-                <button type="submit" class="btn-primary"><i data-lucide="save"></i><span>Salvar Usuário</span></button>
-            </footer>
+    <button type="submit" class="btn-primary">
+        <span class="btn-text">
+            <i data-lucide="save"></i>
+            <span>Salvar Usuário</span>
+        </span>
+        <span class="btn-spinner"></span>
+    </button>
+</footer>
         </form>
     </article>
 </div>
@@ -278,6 +294,72 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 });
+function abrirModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.style.display = 'flex';
+        setTimeout(() => {
+            modal.classList.add('visible');
+        }, 10);
+    }
+}
+
+function fecharModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.classList.remove('visible');
+        setTimeout(() => {
+            modal.style.display = 'none';
+        }, 300);
+    }
+}
+
+// Script para o Modal de NOVO USUÁRIO
+const modalUsuario = document.getElementById('user-modal');
+const openBtnUsuario = document.getElementById('open-modal-btn');
+if (modalUsuario && openBtnUsuario) {
+    const closeBtnUsuario = modalUsuario.querySelector('.modal-close');
+    openBtnUsuario.addEventListener('click', () => abrirModal('user-modal'));
+    if (closeBtnUsuario) {
+        closeBtnUsuario.addEventListener('click', () => fecharModal('user-modal'));
+    }
+}
+
+// Script para o Modal de IMPORTAR USUÁRIO
+const modalImportar = document.getElementById('import-user-modal');
+const openBtnImportar = document.getElementById('open-import-modal-btn');
+if (modalImportar && openBtnImportar) {
+    const closeBtnImportar = modalImportar.querySelector('.modal-close');
+    openBtnImportar.addEventListener('click', () => abrirModal('import-user-modal'));
+    if (closeBtnImportar) {
+        closeBtnImportar.addEventListener('click', () => fecharModal('import-user-modal'));
+    }
+}
+
+// Lógica global para fechar modais clicando fora ou com a tecla 'Escape'
+window.addEventListener('click', (event) => {
+    if (event.target.classList.contains('modal-overlay')) {
+        fecharModal(event.target.id);
+    }
+});
+document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape') {
+        document.querySelectorAll('.modal-overlay.visible').forEach(modal => {
+            fecharModal(modal.id);
+        });
+    }
+});
+const formUsuario = document.querySelector('#user-modal .modal-form');
+    if (formUsuario) {
+        formUsuario.addEventListener('submit', function() {
+            const submitButton = formUsuario.querySelector('button[type="submit"]');
+            if (submitButton) {
+                // Adiciona a classe que ativa o spinner e desativa o botão
+                submitButton.classList.add('btn-loading');
+                submitButton.disabled = true;
+            }
+        });
+    }
 </script>
 
 {% endblock %}

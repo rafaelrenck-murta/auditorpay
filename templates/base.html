@@ -3,19 +3,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}{% endblock %} - AuditorPay</title>
+    <title>AuditorPay</title>
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
     
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
-
+    <script>
+      (function() {
+        try {
+          var theme = localStorage.getItem('theme');
+          if (theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+          } else {
+            var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+          }
+        } catch (e) {}
+      })();
+    </script>
     {% block page_css %}{% endblock %}
 </head>
 
-<body data-theme="dark"> 
+<body>
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
             <div class="flash-container">
@@ -163,6 +176,7 @@
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
@@ -171,28 +185,30 @@
                 lucide.createIcons();
             }
             
-            // 2. Lógica para o Toggle de Tema
-            const themeToggleBtn = document.getElementById('theme-toggle');
-            if (themeToggleBtn) {
-                const body = document.body;
-                const iconSun = document.querySelector('.icon-sun');
-                const iconMoon = document.querySelector('.icon-moon');
-                const applyTheme = (theme) => {
-                    body.setAttribute('data-theme', theme);
-                    if(iconSun) iconSun.style.display = theme === 'dark' ? 'inline-block' : 'none';
-                    if(iconMoon) iconMoon.style.display = theme === 'light' ? 'inline-block' : 'none';
-                };
-                const savedTheme = localStorage.getItem('theme');
-                const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-                applyTheme(savedTheme || (prefersDark ? 'dark' : 'light'));
-                themeToggleBtn.addEventListener('click', () => {
-                    let currentTheme = body.getAttribute('data-theme');
-                    let newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-                    applyTheme(newTheme);
-                    localStorage.setItem('theme', newTheme);
-                });
-            }
+             // 2. Lógica para o Toggle de Tema
+const themeToggleBtn = document.getElementById('theme-toggle');
+if (themeToggleBtn) {
+    const htmlElement = document.documentElement; // Usamos <html> como referência
 
+    const updateIcons = (theme) => {
+        const iconSun = document.querySelector('.icon-sun');
+        const iconMoon = document.querySelector('.icon-moon');
+        if (iconSun) iconSun.style.display = theme === 'light' ? 'none' : 'inline-block';
+        if (iconMoon) iconMoon.style.display = theme === 'dark' ? 'none' : 'inline-block';
+    };
+
+    // Garante que os ícones corretos apareçam ao carregar a página
+    updateIcons(htmlElement.getAttribute('data-theme'));
+
+    // Adiciona o evento de clique para MUDAR o tema
+    themeToggleBtn.addEventListener('click', () => {
+        let currentTheme = htmlElement.getAttribute('data-theme');
+        let newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+        htmlElement.setAttribute('data-theme', newTheme);
+        localStorage.setItem('theme', newTheme);
+        updateIcons(newTheme);
+    });
+}
             // 3. Lógica do Dropdown de Notificações
             const bell = document.getElementById('notification-bell');
             const dropdown = document.getElementById('notification-dropdown');
@@ -207,7 +223,16 @@
                     }
                 });
             }
-
+            // --- LÓGICA PARA ATIVAR TODOS OS SELECTS PESQUISÁVEIS ---
+            // Esta verificação garante que jQuery e Select2 foram carregados
+            if (typeof $ !== 'undefined' && $.fn.select2) {
+            // Encontra todos os elementos <select> com a classe 'select2-searchable'
+            $('.select2-searchable').select2({
+            placeholder: "Selecione ou digite para pesquisar...",
+            allowClear: true,
+            width: 'style' // Ajusta a largura ao elemento pai, mantendo o estilo
+            });
+}
             // 4. Lógica do Chat de IA
             const chatBubble = document.getElementById('chat-bubble');
             const chatWindow = document.getElementById('chat-window');
@@ -251,7 +276,7 @@
             }
         });
     </script>
-    
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
     {% block scripts %}{% endblock %}
 
 </body>

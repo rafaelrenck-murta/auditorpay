@@ -60,7 +60,10 @@
 
 {% block content %}
     <header class="page-header">
-        <h1>Painel Financeiro</h1>
+        <h1>
+    <i data-lucide="piggy-bank"></i>
+    <span>Painel Financeiro</span>
+</h1>
         <div class="header-controls">
             <form method="GET" action="{{ url_for('financeiro_page') }}">
                 <details role="list">
@@ -111,25 +114,25 @@
     </header>
 
     <div class="stats-grid">
-        <article class="stat-card is-pending">
-            <h5>Pendente de Aprovação</h5>
-            <h2>R$ {{ "%.2f"|format(kpis.Pendente.valor)|replace('.', ',') }}</h2>
-            <p class="text-secondary">{{ kpis.Pendente.count }} Lançamento(s)</p>
-            <i data-lucide="clock" class="card-icon"></i>
-        </article>
-        <article class="stat-card is-approved">
-            <h5>Aprovado</h5>
-            <h2>R$ {{ "%.2f"|format(kpis.Aprovado.valor)|replace('.', ',') }}</h2>
-            <p class="text-secondary">{{ kpis.Aprovado.count }} Lançamento(s)</p>
-            <i data-lucide="check-check" class="card-icon"></i>
-        </article>
-        <article class="stat-card is-rejected">
-            <h5>Reprovado</h5>
-            <h2>R$ {{ "%.2f"|format(kpis.Reprovado.valor)|replace('.', ',') }}</h2>
-            <p class="text-secondary">{{ kpis.Reprovado.count }} Lançamento(s)</p>
-            <i data-lucide="x-octagon" class="card-icon"></i>
-        </article>
-    </div>
+    <article class="stat-card is-pending" **style="--i: 0;"**>
+        <h5>Pendente de Aprovação</h5>
+        <h2>R$ {{ "%.2f"|format(kpis.Pendente.valor)|replace('.', ',') }}</h2>
+        <p class="text-secondary">{{ kpis.Pendente.count }} Lançamento(s)</p>
+        <i data-lucide="clock" class="card-icon"></i>
+    </article>
+    <article class="stat-card is-approved" **style="--i: 1;"**>
+        <h5>Aprovado</h5>
+        <h2>R$ {{ "%.2f"|format(kpis.Aprovado.valor)|replace('.', ',') }}</h2>
+        <p class="text-secondary">{{ kpis.Aprovado.count }} Lançamento(s)</p>
+        <i data-lucide="check-check" class="card-icon"></i>
+    </article>
+    <article class="stat-card is-rejected" **style="--i: 2;"**>
+        <h5>Reprovado</h5>
+        <h2>R$ {{ "%.2f"|format(kpis.Reprovado.valor)|replace('.', ',') }}</h2>
+        <p class="text-secondary">{{ kpis.Reprovado.count }} Lançamento(s)</p>
+        <i data-lucide="x-octagon" class="card-icon"></i>
+    </article>
+</div>
 
     <div class="card-tabs">
         <div class="card-tabs-header">
@@ -169,58 +172,58 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                {% for lancamento in pagination.items %}
-                                <tr>
-                                    <td>
-                                        {% if lancamento.status_aprovacao in ['Pendente', 'Aprovado'] %}
-                                            <input type="checkbox" name="lancamento_ids" value="{{ lancamento.id }}" class="row-checkbox">
-                                        {% endif %}
-                                    </td>
-                                    <td>
-                                        {% if lancamento.alertas.first() %}
-                                            <i data-lucide="alert-triangle" style="color: #ffc107;" title="{% for alerta in lancamento.alertas %}{{ alerta.mensagem }} {% endfor %}"></i>
-                                        {% endif %}
-                                    </td>
-                                    <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
-                                    <td>{{ lancamento.user.nome_completo }}</td>
-                                    <td>{{ lancamento.user.papel.nome if lancamento.user.papel else 'N/A' }}</td>
-                                    <td>{{ lancamento.uf }}</td>
-                                    <td>{{ lancamento.operadora.nome }}</td>
-                                    <td>{{ lancamento.servico.nome }}</td>
-                                    <td>{{ lancamento.quantidade }}</td>
-                                    <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
-                                    <td><span class="status-badge status-{{ lancamento.status_aprovacao|lower }}">{{ lancamento.status_aprovacao }}</span></td>
-                                    <td class="actions-cell">
-                                        {% if lancamento.status_aprovacao == 'Pendente' %}
-                                            <form method="POST" action="{{ url_for('aprovar_lancamento', id=lancamento.id) }}" style="display: inline;">
-                                                <button type="submit" class="btn-sm btn-success" onclick="return confirm('Tem a certeza que deseja APROVAR este lançamento?');">
-                                                    <i data-lucide="check-circle"></i> <span>Aprovar</span>
-                                                </button>
-                                            </form>
-                                            <button type="button" class="btn-sm btn-danger btn-reprovar" data-lancamento-id="{{ lancamento.id }}">
-                                                <i data-lucide="x-circle"></i> <span>Reprovar</span>
-                                            </button>
-                                        {% elif lancamento.status_aprovacao == 'Aprovado' %}
-                                            <form method="POST" action="{{ url_for('marcar_pago', id=lancamento.id) }}" style="display: inline;">
-                                                <button type="submit" class="btn-sm btn-primary">
-                                                    <i data-lucide="dollar-sign"></i> <span>Marcar como Pago</span>
-                                                </button>
-                                            </form>
-                                        {% elif lancamento.status_aprovacao == 'Pago' %}
-                                            <form method="POST" action="{{ url_for('marcar_nao_pago', id=lancamento.id) }}" style="display: inline;">
-                                                <button type="submit" class="btn-sm outline">
-                                                    <i data-lucide="rotate-ccw"></i> <span>Reverter</span>
-                                                </button>
-                                            </form>
-                                        {% endif %}
-                                    </td>
-                                </tr>
-                                {% else %}
-                                <tr>
-                                    <td colspan="12" style="text-align: center; padding: 2rem;">Nenhum lançamento encontrado para os filtros selecionados.</td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
+    {% for lancamento in pagination.items %}
+        <tr class="lancamento-status-{{ lancamento.status_aprovacao|lower }}">
+            <td>
+                {% if lancamento.status_aprovacao in ['Pendente', 'Aprovado'] %}
+                    <input type="checkbox" name="lancamento_ids" value="{{ lancamento.id }}" class="row-checkbox">
+                {% endif %}
+            </td>
+            <td>
+                {% if lancamento.alertas.first() %}
+                    <i data-lucide="alert-triangle" style="color: #ffc107;" title="{% for alerta in lancamento.alertas %}{{ alerta.mensagem }} {% endfor %}"></i>
+                {% endif %}
+            </td>
+            <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
+            <td>{{ lancamento.user.nome_completo }}</td>
+            <td>{{ lancamento.user.papel.nome if lancamento.user.papel else 'N/A' }}</td>
+            <td>{{ lancamento.uf }}</td>
+            <td>{{ lancamento.operadora.nome }}</td>
+            <td>{{ lancamento.servico.nome }}</td>
+            <td>{{ lancamento.quantidade }}</td>
+            <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
+            <td><span class="status-badge status-{{ lancamento.status_aprovacao|lower }}">{{ lancamento.status_aprovacao }}</span></td>
+            <td class="actions-cell">
+                {% if lancamento.status_aprovacao == 'Pendente' %}
+                    <form method="POST" action="{{ url_for('aprovar_lancamento', id=lancamento.id) }}" style="display: inline;">
+                        <button type="submit" class="btn-sm btn-success" onclick="return confirm('Tem a certeza que deseja APROVAR este lançamento?');">
+                            <i data-lucide="check-circle"></i> <span>Aprovar</span>
+                        </button>
+                    </form>
+                    <button type="button" class="btn-sm btn-danger btn-reprovar" data-lancamento-id="{{ lancamento.id }}">
+                        <i data-lucide="x-circle"></i> <span>Reprovar</span>
+                    </button>
+                {% elif lancamento.status_aprovacao == 'Aprovado' %}
+                    <form method="POST" action="{{ url_for('marcar_pago', id=lancamento.id) }}" style="display: inline;">
+                        <button type="submit" class="btn-sm btn-primary">
+                            <i data-lucide="dollar-sign"></i> <span>Marcar como Pago</span>
+                        </button>
+                    </form>
+                {% elif lancamento.status_aprovacao == 'Pago' %}
+                    <form method="POST" action="{{ url_for('marcar_nao_pago', id=lancamento.id) }}" style="display: inline;">
+                        <button type="submit" class="btn-sm outline">
+                            <i data-lucide="rotate-ccw"></i> <span>Reverter</span>
+                        </button>
+                    </form>
+                {% endif %}
+            </td>
+        </tr>
+    {% else %}
+        <tr>
+            <td colspan="12" style="text-align: center; padding: 2rem;">Nenhum lançamento encontrado para os filtros selecionados.</td>
+        </tr>
+    {% endfor %}
+</tbody>
                         </table>
                     </div>
                     {% if pagination.pages > 1 %}

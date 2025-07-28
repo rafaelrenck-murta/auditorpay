@@ -6,7 +6,10 @@
 
 {% block content %}
     <header class="page-header">
-        <h1>Operadoras</h1>
+        <h1>
+    <i data-lucide="building-2"></i>
+    <span>Operadoras</span>
+</h1>
         <div class="header-controls">
             <button id="open-modal-btn" class="btn-primary">
                 <i data-lucide="plus-circle"></i>
@@ -27,41 +30,39 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {% for operadora in operadoras %}
-                    <tr>
-                        <td>{{ operadora.nome }}</td>
-                        <td>{{ operadora.cnpj or 'N/A' }}</td>
-                        <td>
-                            <form action="{{ url_for('atualizar_metodo_operadora', id=operadora.id) }}" method="POST">
-                                <select name="metodo_calculo" onchange="this.form.submit()" class="form-control-sm">
-                                    <option value="Total" {% if operadora.metodo_calculo == 'Total' %}selected{% endif %}>
-                                        Total de Lançamentos
-                                    </option>
-                                    <option value="Por Senha" {% if operadora.metodo_calculo == 'Por Senha' %}selected{% endif %}>
-                                        Por Senhas Únicas
-                                    </option>
-                                </select>
-                            </form>
-                        </td>
-                        <td class="actions-cell">
-                            <a href="{{ url_for('gerir_contratos_operadora', id_operadora=operadora.id) }}" role="button" class="btn-sm outline">
-                                <i data-lucide="file-text"></i>
-                                <span>Contratos de Receita</span>
-                            </a>
-                            <a href="#" role="button" class="btn-sm btn-danger">
-                                <i data-lucide="trash-2"></i>
-                                <span>Excluir</span>
-                            </a>
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="4" style="text-align: center; padding: 2rem;">
-                            Nenhuma operadora encontrada. Clique em "Nova Operadora" para começar.
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
+    {% for operadora in operadoras %}
+        <tr style="--i: {{ loop.index0 }};">
+            <td>{{ operadora.nome }}</td>
+            <td>{{ operadora.cnpj or 'N/A' }}</td>
+            <td>
+                <form action="{{ url_for('atualizar_metodo_operadora', id=operadora.id) }}" method="POST">
+                    <select name="metodo_calculo" onchange="this.form.submit()" title="Alterar método de cálculo">
+                        <option value="Total" {% if operadora.metodo_calculo == 'Total' %}selected{% endif %}>
+                            Total de Lançamentos
+                        </option>
+                        <option value="Por Senha" {% if operadora.metodo_calculo == 'Por Senha' %}selected{% endif %}>
+                            Por Senhas Únicas
+                        </option>
+                    </select>
+                </form>
+            </td>
+            <td class="actions-cell">
+                <a href="{{ url_for('gerir_contratos_operadora', id_operadora=operadora.id) }}" role="button" class="btn-sm outline" title="Contratos de Receita">
+                    <i data-lucide="file-text"></i>
+                </a>
+                <a href="#" role="button" class="btn-sm btn-danger" title="Excluir">
+                    <i data-lucide="trash-2"></i>
+                </a>
+            </td>
+        </tr>
+    {% else %}
+        <tr>
+            <td colspan="4" style="text-align: center; padding: 2rem;">
+                Nenhuma operadora encontrada. Clique em "Nova Operadora" para começar.
+            </td>
+        </tr>
+    {% endfor %}
+</tbody>
             </table>
         </div>
     </div>
@@ -123,6 +124,38 @@
     if (typeof lucide !== 'undefined') {
         lucide.createIcons();
     }
+    // Script para o Modal de OPERADORAS
+const modalOperadora = document.getElementById('operadora-modal');
+const openBtnOperadora = document.getElementById('open-modal-btn');
+
+if (modalOperadora && openBtnOperadora) {
+    const closeBtnOperadora = modalOperadora.querySelector('.modal-close');
+    
+    openBtnOperadora.addEventListener('click', () => abrirModal('operadora-modal'));
+    
+    if (closeBtnOperadora) {
+        closeBtnOperadora.addEventListener('click', () => fecharModal('operadora-modal'));
+    }
+}
+function abrirModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.style.display = 'flex';
+        setTimeout(() => {
+            modal.classList.add('visible');
+        }, 10);
+    }
+}
+
+function fecharModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.classList.remove('visible');
+        setTimeout(() => {
+            modal.style.display = 'none';
+        }, 300);
+    }
+}
 </script>
 
 {% endblock %}

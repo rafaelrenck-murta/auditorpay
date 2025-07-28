@@ -3,7 +3,10 @@
 
 {% block content %}
     <header class="page-header">
-        <h1>Análise de ROI (Retorno sobre o Investimento)</h1>
+        <h1>
+    <i data-lucide="trending-up"></i>
+    <span>Análise de ROI (Retorno sobre o Investimento)</span>
+</h1>
         <p class="text-secondary">Selecione a operadora e o período para calcular a rentabilidade.</p>
     </header>
 
@@ -63,25 +66,34 @@
     </article>
 
     {% if busca_realizada %}
-    <section style="margin-top: 2.5rem;">
-        <div class="stats-grid">
-            <article class="stat-card is-approved">
-                <h5>Receita Total</h5>
-                <h2>R$ {{ "%.2f"|format(resultados.receita)|replace('.', ',') }}</h2>
-            </article>
-            <article class="stat-card is-rejected">
-                <h5>Custo Total (Repasses)</h5>
-                <h2>R$ {{ "%.2f"|format(resultados.custo)|replace('.', ',') }}</h2>
-            </article>
-            <article class="stat-card {% if resultados.lucro >= 0 %}is-paid{% else %}is-rejected{% endif %}">
-                <h5>Lucro / Prejuízo</h5>
-                <h2>R$ {{ "%.2f"|format(resultados.lucro)|replace('.', ',') }}</h2>
-            </article>
-            <article class="stat-card">
-                <h5>ROI</h5>
-                <h2>{{ "%.1f"|format(resultados.roi) }} %</h2>
-            </article>
-        </div>
-    </section>
-    {% endif %}
+<section style="margin-top: 2.5rem;">
+    <div class="stats-grid">
+        
+        <article class="stat-card is-approved" style="--i: 0;">
+            <h5>Receita Total</h5>
+            <h2>R$ {{ "%.2f"|format(resultados.receita)|replace('.', ',') }}</h2>
+            <i data-lucide="trending-up" class="card-icon"></i>
+        </article>
+        
+        <article class="stat-card is-rejected" style="--i: 1;">
+            <h5>Custo Total (Repasses)</h5>
+            <h2>R$ {{ "%.2f"|format(resultados.custo)|replace('.', ',') }}</h2>
+            <i data-lucide="trending-down" class="card-icon"></i>
+        </article>
+        
+        <article class="stat-card {% if resultados.lucro >= 0 %}is-paid{% else %}is-rejected{% endif %}" style="--i: 2;">
+            <h5>Lucro / Prejuízo</h5>
+            <h2>R$ {{ "%.2f"|format(resultados.lucro)|replace('.', ',') }}</h2>
+            <i data-lucide="wallet" class="card-icon"></i>
+        </article>
+        
+        <article class="stat-card" style="--i: 3;">
+            <h5>ROI</h5>
+            <h2>{{ "%.1f"|format(resultados.roi) }} %</h2>
+            <i data-lucide="percent" class="card-icon"></i>
+        </article>
+
+    </div>
+</section>
+{% endif %}
 {% endblock %}

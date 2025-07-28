@@ -6,23 +6,42 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
-    --cor-primaria: #20847D; /* O verde-azulado da sua logo */
-    --cor-primaria-sombra: rgba(32, 132, 125, 0.2); /* Sombra correspondente */
+     --cor-primaria: #20847D; /* O verde-azulado da sua logo */
+    --cor-primaria-sombra: rgba(32, 132, 125, 0.2);
 
-    /* Nova Paleta de Tema Claro Inspirada na Logo */
-    --cor-fundo: #F4F7F6; /* Fundo cinza-azulado muito claro */
-    --cor-superficie: #FFFFFF; /* Cards e sidebar brancos */
-    --cor-borda: #DEE2E6; /* Bordas sutis */
-    --cor-texto-principal: #212529; /* O cinza escuro da palavra 'Auditor' */
-    --cor-texto-secundario: #5a6570; /* Um cinza um pouco mais claro */
+    --cor-fundo: #F4F7F6;
+    --cor-superficie: #FFFFFF;
+    --cor-borda: #DEE2E6;
+    --cor-texto-principal: #212529;
+    --cor-texto-secundario: #5a6570;
 
-    /* Cores de feedback */
-    --cor-sucesso: #198754; /* Um verde mais padrão para sucesso */
+    --cor-sucesso: #198754;
     --cor-sucesso-fundo: rgba(25, 135, 84, 0.1);
+    --cor-perigo: #dc3545;
+    --cor-perigo-fundo: rgba(220, 53, 69, 0.1);
+    --cor-aviso: #ffc107;
+    --cor-aviso-fundo: rgba(255, 193, 7, 0.1);
 
-    /* Ajustes finos de design */
-    --raio-borda: 8px; /* Bordas um pouco menos arredondadas, mais corporativo */
+    --raio-borda: 8px;
     --transicao-padrao: all 0.2s ease-in-out;
+}
+/* --- TEMA ESCURO (Centralizado) --- */
+html[data-theme="dark"] {
+    --cor-primaria: #29a198; /* Um tom um pouco mais claro do seu verde para melhor contraste */
+    --cor-primaria-sombra: rgba(41, 161, 152, 0.2);
+
+    --cor-fundo: #121212;
+    --cor-superficie: #1E1E1E;
+    --cor-borda: #3a3a3a;
+    --cor-texto-principal: #e8e6e3;
+    --cor-texto-secundario: #8a8a8e;
+    
+    --cor-sucesso: #43d484;
+    --cor-sucesso-fundo: rgba(67, 212, 132, 0.15);
+    --cor-perigo: #f75d6c;
+    --cor-perigo-fundo: rgba(247, 93, 108, 0.15);
+    --cor-aviso: #ffcd39;
+    --cor-aviso-fundo: rgba(255, 205, 57, 0.15);
 }
 
 body {
@@ -62,13 +81,22 @@ html, body {
 /* Ela terá uma largura fixa e não irá encolher. */
 .sidebar {
     width: 260px;
-    flex-shrink: 0; /* Impede que a sidebar diminua de tamanho */
+    flex-shrink: 0;
     background-color: var(--cor-superficie);
     border-right: 1px solid var(--cor-borda);
-    
-    /* Organiza os itens internos da sidebar (logo, nav, footer) em uma coluna */
     display: flex;
-    flex-direction: column; 
+    flex-direction: column;
+
+    /* --- LINHAS ADICIONADAS PARA FIXAR O MENU --- */
+    
+    /* 1. Define que o elemento deve "colar" na tela ao rolar */
+    position: sticky; 
+    
+    /* 2. Define que ele deve colar no topo (a 0 pixels do topo) */
+    top: 0;
+    
+    /* 3. Garante que a sidebar sempre ocupe 100% da altura da janela de visualização */
+    height: 100vh;
 }
 
 /* A área de navegação dentro da sidebar, que será rolável se houver muitos links */
@@ -252,8 +280,15 @@ a.secondary:hover, a.outline:hover {
 .card-header {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    margin-bottom: 1.25rem;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    
+    /* PADDING VERTICAL REDUZIDO para diminuir a altura da barra */
+    padding: 0.85rem 1.5rem; 
+
+    border-bottom: 1px solid var(--cor-borda);
+    border-left: 4px solid var(--cor-primaria);
 }
 
 .user-info h3 {
@@ -488,9 +523,17 @@ a.secondary:hover, a.outline:hover {
 }
 
 .recent-activity-card .card-header h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
     margin: 0;
-    font-size: 1.3rem;
-    font-weight: 600;
+
+    /* FONTE UM POUCO MAIOR */
+    font-size: 1.6rem; 
+    font-weight: 700;
+    
+    /* MUDANÇA PRINCIPAL: O título agora usa a cor de destaque do tema! */
+    color: var(--cor-primaria); 
 }
 
 .table-container {
@@ -1239,9 +1282,11 @@ body[data-theme="dark"] {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 1.5rem;
-    padding: 1.5rem 2.5rem;
-    border-bottom: 1px solid var(--cor-borda);
+    gap: 1rem; /* Diminuí um pouco o espaço entre os filtros */
+
+    /* REMOVA as linhas abaixo, pois o .card-header agora controla isso */
+    /* padding: 1.5rem 2.5rem;  <-- REMOVER ESTA LINHA */
+    /* border-bottom: 1px solid var(--cor-borda); <-- REMOVER ESTA LINHA */
 }
 
 .filter-group {
@@ -1728,4 +1773,852 @@ main.main-content {
 }
 .form-grid .select2-selection__arrow {
     height: 42px !important;
+}
+/* ====================================================== */
+/* --- 1. ANIMAÇÕES PARA MODAIS --- */
+/* ====================================================== */
+
+/* O fundo do modal (overlay) terá uma transição de opacidade */
+.modal-overlay {
+    /* ... seus estilos existentes ... */
+    
+    /* Configuração inicial para a animação de entrada */
+    opacity: 0;
+    visibility: hidden; /* Esconde o modal de leitores de tela e cliques */
+    transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+/* O conteúdo do modal terá uma transição de escala e posição */
+.modal-content {
+    /* ... seus estilos existentes ... */
+    
+    /* Estado inicial (um pouco menor e deslocado) */
+    transform: scale(0.95) translateY(10px);
+    transition: transform 0.3s ease;
+}
+
+/* --- Classe de Ativação --- */
+/* Esta classe será adicionada via JavaScript para MOSTRAR o modal */
+.modal-overlay.visible {
+    opacity: 1;
+    visibility: visible;
+}
+
+.modal-overlay.visible .modal-content {
+    /* Estado final (tamanho e posição normais) */
+    transform: scale(1) translateY(0);
+}
+/* ====================================================== */
+/* --- 2. ANIMAÇÃO PARA LINHAS DA TABELA --- */
+/* ====================================================== */
+
+@keyframes fadeInUpRow {
+    from {
+        opacity: 0;
+        transform: translateY(15px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Aplica a animação a cada linha <tr> do corpo da tabela */
+.data-list-card table tbody tr {
+    /* Define a animação base */
+    animation: fadeInUpRow 0.5s ease-out both;
+    
+    /* Usa uma variável CSS (--i) para o delay, que será definida no HTML.
+       Cada linha espera 50ms a mais que a anterior. */
+    animation-delay: calc(var(--i, 0) * 50ms);
+}
+/* ====================================================== */
+/* --- 3. ANIMAÇÃO DE CARREGAMENTO DE PÁGINA --- */
+/* ====================================================== */
+
+@keyframes fadeInPage {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Aplica a animação ao card principal da página */
+.data-list-card {
+    animation: fadeInPage 0.6s ease-out;
+}
+/* ====================================================== */
+/* --- 4. AJUSTES DE LAYOUT PARA MODAIS --- */
+/* ====================================================== */
+
+/* Melhorias no rodapé do modal */
+.modal-footer {
+    display: flex;
+    justify-content: flex-end; /* Alinha os botões à direita */
+    gap: 0.75rem; /* Adiciona um espaço consistente entre os botões */
+    padding: 1.25rem 2rem; /* Padroniza o padding */
+    border-top: 1px solid var(--cor-borda);
+    background-color: var(--cor-fundo); /* Fundo sutil para separar do conteúdo */
+}
+
+/* Responsividade para o grid do formulário dentro do modal */
+@media (max-width: 768px) {
+    .modal-content {
+        /* Permite que o modal use quase toda a largura em ecrãs pequenos */
+        max-width: 95vw;
+        max-height: 90vh;
+    }
+
+    .modal-body .form-grid {
+        /* Muda o grid para apenas UMA coluna */
+        grid-template-columns: 1fr;
+        gap: 1rem; /* Ajusta o espaçamento para uma única coluna */
+    }
+
+    /* O botão de fechar no header do modal original não tem uma classe, vamos adicionar uma */
+    .modal-header .close-btn {
+        position: absolute;
+        top: 0.5rem;
+        right: 0.75rem;
+        font-size: 2rem;
+        font-weight: 300;
+        background: none;
+        border: none;
+        cursor: pointer;
+        color: var(--cor-texto-secundario);
+    }
+    .modal-header .close-btn:hover {
+        color: var(--cor-texto-principal);
+    }
+}
+/* Alinhamento da célula com Flexbox */
+.actions-cell {
+    /* Ativa o Flexbox */
+    display: flex;
+    
+    /* Alinha os botões à direita da célula */
+    justify-content: flex-end; 
+    
+    /* Centraliza os botões verticalmente (a mágica acontece aqui) */
+    align-items: center;
+    
+    /* Cria um espaço consistente entre os botões */
+    gap: 0.5rem; 
+}
+/* Estilo base para os botões de ação (círculo, sem fundo) */
+.btn-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background-color: transparent;
+    padding: 0.5rem; /* Aumenta a área de clique */
+    border-radius: 50%; /* Deixa o botão redondo */
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+/* Cor para o ícone de CLONAR (Azul) */
+.btn-action.clone {
+    color: var(--cor-primaria);
+}
+.btn-action.clone:hover {
+    background-color: var(--cor-primaria-sombra);
+}
+
+/* Cor para o ícone de EXCLUIR (Vermelho) */
+.btn-action.delete {
+    color: #dc3545;
+}
+.btn-action.delete:hover {
+    background-color: rgba(220, 53, 69, 0.1);
+}
+.card-header .filter-form input,
+.card-header .filter-form select {
+    /* PADDING E FONTE REDUZIDOS para ajudar a diminuir a barra */
+    padding: 0.5rem 0.75rem;
+    font-size: 0.85em;
+}
+.card-header h3 span {
+    /* Permite que a gente mova o elemento de sua posição original */
+    position: relative;
+
+    /* Move o texto 2 pixels para CIMA. 
+       Experimente com -1px ou -3px se achar necessário! */
+    top: -2px;
+}
+/* ====================================================== */
+/* --- 10. PAINEL FINANCEIRO: ABAS E ANIMAÇÕES --- */
+/* ====================================================== */
+
+/* Container geral das abas */
+.card-tabs {
+    margin-top: 2.5rem;
+}
+
+/* Cabeçalho que segura os botões das abas */
+.card-tabs-header {
+    display: flex;
+    border-bottom: 1px solid var(--cor-borda);
+    position: relative;
+    top: 1px; /* Alinhamento fino para sobrepor a borda */
+}
+
+/* Estilo de cada botão/aba */
+.tab-button {
+    padding: 1rem 1.5rem;
+    border: none;
+    border-bottom: 3px solid transparent; /* Apenas uma borda inferior para o estado ativo */
+    cursor: pointer;
+    background-color: transparent;
+    font-weight: 600;
+    font-size: 1em;
+    color: var(--cor-texto-secundario);
+    transition: all 0.2s ease-in-out;
+}
+
+/* Efeito ao passar o rato por cima */
+.tab-button:not(.active):hover {
+    color: var(--cor-texto-principal);
+    background-color: var(--cor-fundo);
+}
+
+/* Estilo da aba ATIVA, integrado ao seu Design System */
+.tab-button.active {
+    color: var(--cor-primaria);
+    border-bottom-color: var(--cor-primaria);
+}
+
+/* O container do conteúdo das abas */
+.tab-content-area {
+    background-color: var(--cor-superficie);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-borda);
+    padding: 2rem;
+}
+
+/* Animação de FADE-IN para o conteúdo da aba */
+@keyframes fadeInContent {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.tab-content {
+    display: none;
+}
+
+.tab-content.active {
+    display: block;
+    /* Aplica a animação quando a aba se torna ativa */
+    animation: fadeInContent 0.4s ease-out;
+}
+/* Animação para os cards de estatísticas */
+@keyframes fadeInCard {
+    from { opacity: 0; transform: scale(0.95) translateY(15px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.stat-card {
+    /* ... seus estilos existentes ... */
+    animation: fadeInCard 0.6s ease-out both;
+    /* A variável --i será usada para o delay */
+    animation-delay: calc(var(--i, 0) * 100ms);
+}
+/* ====================================================== */
+/* --- 11. ADICIONANDO MAIS CORES AO PAINEL --- */
+/* ====================================================== */
+
+/* O seu código de .stat-card já tem a borda, vamos adicionar o fundo */
+.stat-card.is-pending {
+    /* NOVO: Fundo amarelo muito claro */
+    background-color: rgba(255, 193, 7, 0.07); 
+}
+
+.stat-card.is-approved {
+    /* NOVO: Usando a sua variável de fundo de sucesso, que já deve existir */
+    background-color: var(--cor-sucesso-fundo); 
+}
+
+.stat-card.is-rejected {
+    /* NOVO: Fundo vermelho muito claro */
+    background-color: rgba(220, 53, 69, 0.07); 
+}
+/* Estilos para as linhas da tabela baseados no status */
+tr.lancamento-status-pendente { border-left: 4px solid #ffc107; }
+tr.lancamento-status-aprovado { border-left: 4px solid var(--cor-sucesso); }
+tr.lancamento-status-rejeitado { border-left: 4px solid #dc3545; }
+tr.lancamento-status-pago { border-left: 4px solid var(--cor-primaria); } /* Bónus para o status 'Pago' */
+
+/* Efeito de hover que mantém a borda colorida visível */
+table tbody tr:hover {
+    /* O seu hover atual já tem uma cor de fundo, o que é ótimo!
+       Vamos apenas garantir que ele não apague nossa borda nova. */
+    border-left-width: 4px; 
+}
+/* Estilo para o título principal da página */
+.page-header h1 {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--cor-primaria);
+}
+/* ====================================================== */
+/* --- 12. ESTILOS DA PÁGINA DE RELATÓRIOS --- */
+/* ====================================================== */
+
+/* Adiciona um destaque de cor primária ao card do formulário */
+.form-card {
+    border-left: 4px solid var(--cor-primaria);
+}
+
+/* Estilo para os títulos das seções (a mágica acontece aqui) */
+.form-card h4 {
+    /* Cor de fundo para criar um bloco de cabeçalho */
+    background-color: var(--cor-fundo); 
+    
+    /* Truque de margem negativa para fazer o fundo ocupar toda a largura do card */
+    margin: -2.5rem -2.5rem 2rem -2.5rem;
+    
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--cor-borda);
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--cor-texto-principal);
+}
+
+/* Ajuste para o PRIMEIRO título para ele não "vazar" para cima do card */
+.form-card h4:first-of-type {
+    margin-top: -2.5rem; /* A sua classe .form-card tem padding: 2.5rem, então isso anula */
+    
+    /* Adiciona bordas arredondadas no topo para acompanhar o card */
+    border-top-left-radius: var(--raio-borda);
+    border-top-right-radius: var(--raio-borda);
+}
+
+/* Opcional: Adiciona um pouco de margem ao segundo H4 para dar mais respiro */
+.form-card h4:nth-of-type(2) {
+    margin-top: 2rem;
+}
+/* ====================================================== */
+/* --- 13. ESTILOS DA PÁGINA DE ANÁLISE DE ROI --- */
+/* ====================================================== */
+
+/* Animação e destaque para o card de filtros da página de ROI */
+.form-card {
+    /* O estilo de borda que criamos antes será aplicado aqui, o que é ótimo! */
+    /* Vamos apenas garantir que ele também tenha a animação de entrada. */
+    animation: fadeInCard 0.6s ease-out;
+}
+/* Estilo para o card de Lucro / "Pago" (usaremos a cor primária) */
+.stat-card.is-paid {
+    background-color: rgba(13, 110, 253, 0.07); /* Fundo azul bem claro */
+    border-left-color: var(--cor-primaria);
+}
+.stat-card.is-paid .card-icon {
+    color: var(--cor-primaria);
+}
+
+/* Estilo para o card de Receita (verde, pois é positivo) */
+.stat-card.is-approved {
+    background-color: var(--cor-sucesso-fundo);
+    border-left-color: var(--cor-sucesso);
+}
+
+/* Estilo para o card de Custo (vermelho, pois é uma saída) */
+.stat-card.is-rejected {
+    background-color: rgba(220, 53, 69, 0.07);
+    border-left-color: #dc3545;
+}
+/* ====================================================== */
+/* --- 14. PADRONIZAÇÃO DA PÁGINA DE USUÁRIOS --- */
+/* ====================================================== */
+
+/* Adiciona o destaque e a animação de entrada ao card da lista */
+.user-list-card {
+    border-left: 4px solid var(--cor-primaria);
+    animation: fadeInCard 0.6s ease-out; /* Reutilizando nossa animação */
+}
+
+/* Animação escalonada para as linhas da tabela de usuários */
+.user-list-card tbody tr {
+    animation: fadeInUpRow 0.5s ease-out both;
+    animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+/* Refinamento dos botões na coluna Ações para um visual mais limpo */
+.user-list-card .actions-cell .btn-sm {
+    /* Remove o texto para um visual de ícone */
+    font-size: 0; 
+    padding: 0.6rem;
+    border-radius: 50%;
+}
+.user-list-card .actions-cell .btn-sm i {
+    /* Ajusta o ícone para o novo tamanho do botão */
+    margin: 0;
+    width: 18px;
+    height: 18px;
+}
+.user-list-card .actions-cell .btn-sm span {
+    display: none; /* Esconde o texto */
+}
+/* ====================================================== */
+/* --- 15. PADRONIZAÇÃO DA PÁGINA DE OPERADORAS --- */
+/* ====================================================== */
+
+/* Animação e destaque para o card da lista de operadoras */
+.data-list-card {
+    border-left: 4px solid var(--cor-primaria);
+    animation: fadeInCard 0.6s ease-out; /* Reutilizando nossa animação */
+}
+
+/* Animação escalonada para as linhas da tabela */
+.data-list-card tbody tr {
+    animation: fadeInUpRow 0.5s ease-out both;
+    animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+/* Estilo para o 'select' dentro da tabela, deixando-o mais elegante */
+.data-list-card select {
+    background-color: transparent;
+    border: 1px solid transparent;
+    padding: 0.35rem 2rem 0.35rem 0.75rem; /* Espaço para a seta */
+    border-radius: var(--raio-borda);
+    transition: var(--transicao-padrao);
+    font-weight: 500;
+    color: var(--cor-texto-principal);
+    cursor: pointer;
+    
+    /* Remove a aparência padrão do navegador */
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    
+    /* Adiciona uma seta customizada com SVG */
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23343a40' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 16px 12px;
+}
+
+/* O seletor fica mais visível ao passar o mouse na linha */
+.data-list-card tr:hover select {
+    border-color: var(--cor-borda);
+    background-color: var(--cor-fundo);
+}
+/* ====================================================== */
+/* --- 16. PADRONIZAÇÃO DA PÁGINA DE SERVIÇOS --- */
+/* ====================================================== */
+
+/* Estilo e animação para os dois cards principais da página */
+.form-card,
+.data-list-card {
+    border-left: 4px solid var(--cor-primaria);
+    animation: fadeInCard 0.6s ease-out both;
+}
+
+/* Adiciona um pequeno delay no segundo card para um efeito escalonado */
+.data-list-card {
+    animation-delay: 150ms;
+}
+
+/* Ajuste no padding do formulário para alinhar com o cabeçalho do card */
+.form-card form {
+    padding: 1.5rem 2.5rem 2.5rem 2.5rem;
+}
+/* ====================================================== */
+/* --- 17. ESTILOS E ANIMAÇÕES DO DASHBOARD --- */
+/* ====================================================== */
+
+/* Animação para todos os cards da dashboard */
+.dashboard-grid .data-list-card,
+.dashboard-grid + .data-list-card { /* Seleciona o card que vem depois do grid */
+    animation: fadeInCard 0.6s ease-out both;
+    animation-delay: calc(var(--i, 0) * 100ms);
+}
+/* ====================================================== */
+/* --- 19. CORREÇÃO DO TEMA ESCURO PARA TABELAS --- */
+/* ====================================================== */
+
+/* PASSO 1: Encontre a regra do seu tema escuro e adicione as duas
+           variáveis de cor que estão a faltar para a tabela. */
+body[data-theme="dark"] {
+    /* Suas variáveis existentes */
+    --cor-fundo: #121212;
+    --cor-superficie: #1E1E1E;
+    --cor-borda: #2c2c2c;
+    --cor-texto-principal: #EAEAEA;
+    --cor-texto-secundario: #888888;
+
+    /* --- ADICIONE ESTAS DUAS LINHAS --- */
+    /* Cor para a linha alternada (zebra). Um branco com pouca opacidade cria um cinza sutil. */
+    --background-secondary-color: rgba(255, 255, 255, 0.04);
+    /* Cor para o hover da linha. Um pouco mais claro para dar feedback. */
+    --accent-color-hover: rgba(255, 255, 255, 0.08);
+}
+
+
+/* PASSO 2: Vamos garantir que a sua tabela usa as variáveis certas.
+           (Verifique se as suas regras de tabela estão assim) */
+
+/* Cor de fundo alternada (Zebra Striping) */
+.data-list-card table tbody tr:nth-child(even) {
+    /* Agora esta variável terá o valor correto em ambos os temas */
+    background-color: var(--background-secondary-color, #f9fafb);
+}
+
+/* Efeito de hover */
+.data-list-card table tbody tr:hover {
+    /* O mesmo para o hover */
+    background-color: var(--accent-color-hover, #eef5ff);
+}
+
+/* Garante que o texto da tabela use as variáveis de cor do tema */
+.data-list-card table td {
+    color: var(--cor-texto-principal);
+}
+/* ====================================================== */
+/* --- 20. MICRO-INTERAÇÕES: BOTÃO DE LOADING --- */
+/* ====================================================== */
+
+/* O spinner (ícone de carregamento) */
+.btn-spinner {
+    display: none; /* Começa escondido */
+    width: 20px;
+    height: 20px;
+    border: 3px solid rgba(255, 255, 255, 0.4);
+    border-top-color: #ffffff;
+    border-radius: 50%;
+    animation: spin 1s infinite linear;
+}
+
+/* A animação que faz o spinner girar */
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* A classe que VAI SER ADICIONADA via JavaScript */
+.btn-loading {
+    /* Deixa o botão ligeiramente transparente e muda o cursor */
+    opacity: 0.8;
+    cursor: not-allowed;
+}
+
+/* Quando o botão está em modo loading... */
+.btn-loading .btn-text {
+    display: none; /* ...esconde o texto e ícone originais */
+}
+.btn-loading .btn-spinner {
+    display: block; /* ...e mostra o nosso spinner! */
+}
+/* ====================================================== */
+/* --- 21. MELHORIA: SKELETON LOADER --- */
+/* ====================================================== */
+
+/* O container do esqueleto da tabela */
+.skeleton-loader {
+    display: block;
+}
+
+/* O esqueleto de uma linha */
+.skeleton-row {
+    display: flex;
+    gap: 1rem;
+    padding: 1rem 0.75rem;
+    border-bottom: 1px solid var(--cor-borda);
+}
+
+/* O esqueleto de uma célula */
+.skeleton-cell {
+    height: 20px;
+    background-color: #e0e0e0; /* Cinza base */
+    border-radius: 4px;
+    flex-grow: 1; /* Ocupa o espaço disponível */
+}
+
+/* Tema escuro para o esqueleto */
+[data-theme="dark"] .skeleton-cell {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Animação de brilho (shimmer) */
+@keyframes shimmer {
+    0% { background-position: -1000px 0; }
+    100% { background-position: 1000px 0; }
+}
+
+.shimmer .skeleton-cell {
+    animation: shimmer 2s infinite linear;
+    background-image: linear-gradient(to right, 
+        transparent 0%, 
+        rgba(255, 255, 255, 0.2) 50%, 
+        transparent 100%
+    );
+    background-repeat: no-repeat;
+    background-size: 2000px 100%;
+}
+[data-theme="dark"] .shimmer .skeleton-cell {
+     background-image: linear-gradient(to right, 
+        transparent 0%, 
+        rgba(255, 255, 255, 0.1) 50%, 
+        transparent 100%
+    );
+}
+
+/* Classes para controlar a visibilidade */
+.content-placeholder {
+    transition: opacity 0.3s ease-out;
+}
+
+.content-loaded .skeleton-loader {
+    display: none; /* Esconde o esqueleto */
+}
+
+.content-loaded .actual-content {
+    opacity: 1; /* Mostra o conteúdo real */
+    visibility: visible;
+}
+
+.actual-content {
+    opacity: 0;
+    visibility: hidden;
+}
+/* ====================================================== */
+/* --- ESTILO MESTRE PARA PDFs (VERSÃO CORRIGIDA) --- */
+/* ====================================================== */
+
+/* A regra @page DEVE estar no nível mais alto, fora de qualquer classe. */
+@page {
+    size: A4;
+    margin: 1.5cm;
+}
+
+/* O resto das regras continua dentro do escopo .pdf-document para segurança. */
+.pdf-document body {
+    font-family: 'Inter', sans-serif;
+    font-size: 10pt;
+    color: #333;
+}
+
+/* --- Cabeçalho e Rodapé --- */
+.pdf-document .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #20847D;
+    padding-bottom: 1rem;
+    margin-bottom: 1rem;
+}
+
+.pdf-document .header .logo {
+    max-width: 150px;
+}
+
+.pdf-document .header .company-info {
+    text-align: right;
+    font-size: 8pt;
+    color: #666;
+}
+
+.pdf-document .footer {
+    position: fixed;
+    bottom: -1cm;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 8pt;
+    color: #888;
+}
+
+/* --- Títulos --- */
+.pdf-document h1 {
+    color: #20847D;
+    font-size: 18pt;
+    margin: 1rem 0;
+}
+
+.pdf-document h2 {
+    font-size: 14pt;
+    border-bottom: 1px solid #ccc;
+    padding-bottom: 0.5rem;
+    margin-top: 2rem;
+    margin-bottom: 1rem;
+}
+
+/* --- Seções de Informação --- */
+.pdf-document .info-section {
+    background-color: #F4F7F6;
+    padding: 1rem;
+    border-radius: 8px;
+    margin-bottom: 2rem;
+    border: 1px solid #DEE2E6;
+}
+
+.pdf-document .info-section p {
+    margin: 0;
+    padding: 0.2rem 0;
+}
+
+/* --- Tabelas --- */
+.pdf-document table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1rem;
+}
+
+.pdf-document th,
+.pdf-document td {
+    border: 1px solid #ccc;
+    padding: 0.6rem;
+    text-align: left;
+    vertical-align: top;
+}
+
+.pdf-document thead th {
+    background-color: #E6F3F2;
+    font-size: 9pt;
+}
+
+.pdf-document tbody tr:nth-child(even) {
+    background-color: #f9f9f9;
+}
+
+.pdf-document tfoot .total-row td {
+    font-weight: bold;
+    background-color: #E6F3F2;
+}
+
+/* --- Classes Utilitárias --- */
+.pdf-document .text-right {
+    text-align: right;
+}
+/* =============================================================== */
+/* GRID PARA O FORMULÁRIO DE RELATÓRIOS                            */
+/* =============================================================== */
+
+.form-grid-relatorios {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr); /* Cria um grid de 4 colunas */
+    gap: 1rem 1.5rem; /* Espaçamento vertical e horizontal */
+    border-top: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
+    padding: 1.5rem 0;
+    margin: 1.5rem 0;
+}
+
+/* Classe de ajuda para um item ocupar 2 colunas */
+.form-grid-relatorios .grid-span-2 {
+    grid-column: span 2;
+}
+/* =============================================================== */
+/* AJUSTES DE LAYOUT PARA O FORMULÁRIO DO GERADOR DE RELATÓRIOS      */
+/* =============================================================== */
+
+/* Aplica um preenchimento interno consistente ao cartão do formulário */
+.form-card form {
+    padding: 1.5rem 2.5rem 2.5rem 2.5rem;
+}
+
+/* Estilo para os títulos das secções (1. Período, 2. Filtros, etc.) */
+.form-card h4 {
+    margin-top: 1.5rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-secondary-color);
+}
+.form-card h4:first-of-type {
+    margin-top: 0;
+}
+
+/* Garante que os grids dentro do formulário se comportem corretamente */
+.form-card .form-grid {
+    display: grid;
+    gap: 1rem 1.5rem; /* Espaçamento vertical e horizontal */
+}
+
+/* Classe de ajuda para um item ocupar 2 colunas */
+.form-card .form-grid .grid-span-2 {
+    grid-column: span 2;
+}
+
+/* Garante que o container do drag-and-drop tenha o layout correto */
+.dnd-container {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 1rem;
+}
+
+.dnd-box {
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 1rem;
+    background-color: var(--background-secondary-color);
+    min-height: 120px;
+}
+
+.dnd-box strong {
+    font-size: 0.9rem;
+    color: var(--text-secondary-color);
+    display: block; /* Garante que o texto fique acima da lista */
+    margin-bottom: 0.75rem;
+}
+
+.dnd-list {
+    min-height: 50px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.dnd-item {
+    background-color: var(--accent-color, #0d6efd);
+    color: #fff;
+    padding: 0.5rem 1rem;
+    border-radius: 20px;
+    font-size: 0.875rem;
+    cursor: grab;
+    user-select: none;
+}
+
+.dnd-arrow {
+    font-size: 2rem;
+    color: var(--text-secondary-color);
+    text-align: center;
+}
+
+.dnd-item.sortable-ghost {
+    background-color: #eef5ff;
+    color: #0d6efd;
+    border: 1px dashed var(--accent-color, #0d6efd);
+}
+/* =============================================================== */
+/* CORREÇÃO DEFINITIVA PARA TABELAS NO TEMA ESCURO                 */
+/* =============================================================== */
+
+/* Garante que o texto em TODAS as linhas da tabela seja claro no tema escuro */
+html[data-theme="dark"] .data-list-card table td,
+html[data-theme="dark"] .recent-activity-card table td {
+    color: var(--cor-texto-principal);
+}
+
+/* Corrige a cor de fundo da linha alternada (zebra) no tema escuro */
+html[data-theme="dark"] .data-list-card table tbody tr:nth-child(even),
+html[data-theme="dark"] .recent-activity-card table tbody tr:nth-child(even) {
+    background-color: var(--accent-color-hover);
+}
+
+/* Garante que os cabeçalhos da tabela também usem a cor de texto correta */
+html[data-theme="dark"] table th {
+    color: var(--cor-texto-secundario);
 }

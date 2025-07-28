@@ -6,7 +6,10 @@
 
 {% block content %}
     <header class="page-header">
-        <h1>Gerir Serviços</h1>
+        <h1>
+    <i data-lucide="wrench"></i>
+    <span>Gerir Serviços</span>
+</h1>
         <p class="text-secondary">Adicione, edite e remova os tipos de serviço do sistema.</p>
     </header>
 
@@ -41,26 +44,27 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {% for servico in pagination.items %}
-                    <tr>
-                        <td>{{ servico.nome }}</td>
-                        <td class="actions-cell">
-                            <button type="button" class="btn-sm" onclick="abrirModalEdicao('{{ servico.id }}', '{{ servico.nome }}')">
-                                <i data-lucide="edit"></i> <span>Editar</span>
-                            </button>
-                            <form method="POST" action="{{ url_for('excluir_servico', id=servico.id) }}" style="display: inline;" onsubmit="return confirm('Tem a certeza que deseja excluir o serviço \'{{ servico.nome }}\'? Esta ação não pode ser desfeita.');">
-                                <button type="submit" class="btn-sm btn-danger">
-                                    <i data-lucide="trash-2"></i> <span>Excluir</span>
-                                </button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="2" style="text-align: center; padding: 2rem;">Nenhum serviço cadastrado.</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
+    {% for servico in pagination.items %}
+        <tr style="--i: {{ loop.index0 }};">
+            <td>{{ servico.nome }}</td>
+
+            <td class="actions-cell">
+                <button type="button" class="btn-sm outline" title="Editar" onclick="abrirModalEdicao('{{ servico.id }}', '{{ servico.nome }}')">
+                    <i data-lucide="edit"></i>
+                </button>
+                <form method="POST" action="{{ url_for('excluir_servico', id=servico.id) }}" onsubmit="return confirm('Tem a certeza que deseja excluir o serviço \'{{ servico.nome }}\'? Esta ação não pode ser desfeita.');">
+                    <button type="submit" class="btn-sm btn-danger" title="Excluir">
+                        <i data-lucide="trash-2"></i>
+                    </button>
+                </form>
+            </td>
+        </tr>
+    {% else %}
+        <tr>
+            <td colspan="2" style="text-align: center; padding: 2rem;">Nenhum serviço cadastrado.</td>
+        </tr>
+    {% endfor %}
+</tbody>
             </table>
         </div>
         {% if pagination.pages > 1 %}
@@ -110,7 +114,36 @@
             // Mostra o modal
             modal.style.display = 'flex';
         }
+        function abrirModalEdicao(id, nome) {
+    const modal = document.getElementById('modal-edicao');
+    if (!modal) return;
 
+    const formEdicao = modal.querySelector('#form-edicao');
+    const inputNomeServico = modal.querySelector('#nome_servico_edit');
+
+    // 1. Configura o formulário com os dados corretos
+    formEdicao.action = `/servico/editar/${id}`;
+    inputNomeServico.value = nome;
+
+    // 2. Abre o modal usando nossa função animada global
+    abrirModal('modal-edicao');
+}
+
+// Lógica para FECHAR o modal de edição
+const modalEdicao = document.getElementById('modal-edicao');
+if (modalEdicao) {
+    const closeBtn = modalEdicao.querySelector('.close-btn');
+    const cancelBtn = modalEdicao.querySelector('.btn-secondary'); // Botão Cancelar
+
+    if (closeBtn) {
+        // Remove o onclick do HTML e usa este listener
+        closeBtn.addEventListener('click', () => fecharModal('modal-edicao'));
+    }
+    if (cancelBtn) {
+        // Remove o onclick do HTML e usa este listener
+        cancelBtn.addEventListener('click', () => fecharModal('modal-edicao'));
+    }
+}
         function fecharModalEdicao() {
             modal.style.display = 'none';
         }

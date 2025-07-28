@@ -1,0 +1,28 @@
+services:
+  # Serviço da Aplicação Web (Flask)
+  web:
+    build: .
+    ports:
+      - "80:5000"  # Mapeia a porta 80 do seu PC para a porta 5000 do contentor
+    volumes:
+      - .:/app    # "Espelha" a sua pasta de código local para dentro do contentor
+    env_file:
+      - .env.docker # Carrega as variáveis de ambiente a partir de um ficheiro
+    depends_on:
+      - db         # Diz ao serviço web para esperar que o serviço de DB esteja pronto
+
+  # Serviço da Base de Dados (MySQL)
+  db:
+    image: mysql:8.0
+    ports:
+      - "3307:3306" # Mapeia a porta 3307 do seu PC para a porta 3306 do MySQL (evita conflitos com o seu MySQL local)
+    volumes:
+      - mysql_data:/var/lib/mysql # Garante que os dados do MySQL persistam
+    environment:
+      MYSQL_ROOT_PASSWORD: uma_senha_root_muito_forte
+      MYSQL_DATABASE: auditorpay_db
+      MYSQL_USER: auditorpay_user
+      MYSQL_PASSWORD: senha123 # A mesma senha do seu ficheiro .env
+
+volumes:
+  mysql_data:
