@@ -1592,18 +1592,20 @@ def relatorios_page():
                 func.sum(Lancamento.valor_total_repasse)
             ).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
 
-        else: # 'detalhado'
-            headers = ['Data', 'Profissional', 'Operadora', 'Serviço', 'Qtd', 'Valor Total', 'Status']
-            resultados = query.with_entities(
-                Lancamento.data,
-                User.nome_completo,
-                Operadora.nome,
-                Servico.nome,
-                Lancamento.quantidade,
-                Lancamento.valor_total_repasse,
-                Lancamento.status_aprovacao
-            ).order_by(Lancamento.data.desc()).all()
-            resultados = [(d.strftime('%d/%m/%Y'),) + tuple(outros) for d, *outros in resultados]
+       else: # 'detalhado'
+        headers = ['Data', 'Profissional', 'Operadora', 'Serviço', 'Qtd', 'Valor Total', 'Status']
+        
+        # 1. Adicionamos a lógica de paginação, igual à sua outra página
+        page = request.args.get('page', 1, type=int)
+        
+        # 2. Trocamos o .all() por .paginate(). Vamos mostrar 50 por página, você pode mudar.
+        pagination = query.order_by(Lancamento.data.desc()).paginate(
+            page=page, per_page=50, error_out=False
+        )
+        
+        # 3. Como o 'resultados' agora é para os grupos, e o 'pagination' para o detalhado,
+        #    vamos garantir que só um deles seja usado de cada vez.
+        resultados = [] # Esvaziamos a lista de resultados para não confundir o template
 
     # Dados para os dropdowns dos filtros
     ano_atual = datetime.now().year
@@ -1618,6 +1620,7 @@ def relatorios_page():
                            servicos=servicos,
                            anos=lista_de_anos,
                            resultados=resultados,
+                           pagination=pagination if filtros.get('group_by') == 'detalhado' else None, # AQUI ESTÁ A MUDANÇA
                            headers=headers,
                            kpis=kpis,  # <-- VARIÁVEL ADICIONADA DE VOLTA
                            busca_realizada=busca_realizada,
@@ -2655,27 +2658,23 @@ def inject_now():
 @app.route('/api/relatorios')
 @login_required
 def api_relatorios():
-    """
-    Endpoint de API que retorna os dados do relatório em formato JSON.
-    Aceita os mesmos filtros e parâmetros de agrupamento que a página de relatórios.
-    """
     try:
-        # --- PASSO 1: RECOLHER TODOS OS FILTROS (LÓGICA IDÊNTICA À ANTERIOR) ---
+        # --- PASSO 1: RECOLHER TODOS OS FILTROS (LÓGICA IDÊNTICA) ---
+        # (Seu código de filtros continua o mesmo)
         filtros = {
             'ref_inicio_mes': request.args.get('ref_inicio_mes', type=int),
             'ref_inicio_ano': request.args.get('ref_inicio_ano', type=int),
             'ref_fim_mes': request.args.get('ref_fim_mes', type=int),
             'ref_fim_ano': request.args.get('ref_fim_ano', type=int),
-            'profissional_id': request.args.get('profissional_id', type=int), # Este é um único ID para filtro, não a lista
+            'profissional_id': request.args.get('profissional_id', type=int),
             'operadora_id': request.args.get('operadora_id', type=int),
             'servico_id': request.args.get('servico_id', type=int),
             'status': request.args.get('status'),
             'uf': request.args.get('uf'),
             'group_by': request.args.get('group_by', 'detalhado')
         }
-
         query = Lancamento.query.join(User, Lancamento.id_user == User.id).join(Operadora).join(Servico)
-
+        # ... (todo o seu código de 'if filtros[...]' continua igual aqui) ...
         if filtros['ref_inicio_mes'] and filtros['ref_inicio_ano']:
             data_inicio = datetime(year=filtros['ref_inicio_ano'], month=filtros['ref_inicio_mes'], day=1).date()
             query = query.filter(Lancamento.data >= data_inicio)
@@ -2689,65 +2688,71 @@ def api_relatorios():
         if filtros['status']: query = query.filter(Lancamento.status_aprovacao == filtros['status'])
         if filtros['uf']: query = query.filter(Lancamento.uf == filtros['uf'])
 
-        # --- PASSO 2: EXECUTAR A LÓGICA DE AGRUPAMENTO (COM A SOMA CORRIGIDA) ---
-        headers = []
-        resultados_query = []
+        # --- PASSO 2: EXECUTAR A LÓGICA DE AGRUPAMENTO OU PAGINAÇÃO ---
         group_by = filtros['group_by']
+        pagination_info = None # Inicia como nulo
 
-        # Converte a lista de campos de agrupamento para um set para busca rápida
-        group_by_fields = set(request.args.getlist('group_by'))
-        if 'detalhado' in group_by_fields or not group_by_fields:
-             group_by_fields = {'detalhado'}
+        # Relatórios AGRUPADOS (são rápidos, não precisam de paginação)
+        if group_by != 'detalhado':
+            # ... (seu código de 'if group_by == profissional', 'operadora', etc., continua igual aqui) ...
+            if group_by == 'profissional':
+                headers = ['profissional', 'qtd_lancamentos', 'valor_total']
+                resultados_query = query.with_entities(User.nome_completo, func.sum(Lancamento.quantidade), func.sum(Lancamento.valor_total_repasse)).group_by(User.nome_completo).order_by(User.nome_completo).all()
+            elif group_by == 'operadora':
+                headers = ['operadora', 'qtd_lancamentos', 'valor_total']
+                resultados_query = query.with_entities(Operadora.nome, func.sum(Lancamento.quantidade), func.sum(Lancamento.valor_total_repasse)).group_by(Operadora.nome).order_by(Operadora.nome).all()
+            elif group_by == 'servico':
+                headers = ['servico', 'qtd_lancamentos', 'valor_total']
+                resultados_query = query.with_entities(Servico.nome, func.sum(Lancamento.quantidade), func.sum(Lancamento.valor_total_repasse)).group_by(Servico.nome).order_by(Servico.nome).all()
+            elif group_by == 'mes':
+                headers = ['mes_ano', 'qtd_lancamentos', 'valor_total']
+                resultados_query = query.with_entities(func.date_format(Lancamento.data, '%Y-%m'), func.sum(Lancamento.quantidade), func.sum(Lancamento.valor_total_repasse)).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
+            lista_de_resultados = [dict(zip(headers, row)) for row in resultados_query]
 
-        # Lógica de agrupamento múltiplo (não usada agora, mas pronta para o futuro)
-        if 'profissional' in group_by_fields:
-            headers = ['profissional', 'qtd_lancamentos', 'valor_total']
-            resultados_query = query.with_entities(
-                User.nome_completo,
-                func.sum(Lancamento.quantidade),  # <-- CORRIGIDO AQUI
-                func.sum(Lancamento.valor_total_repasse)
-            ).group_by(User.nome_completo).order_by(User.nome_completo).all()
-        
-        elif 'operadora' in group_by_fields:
-            headers = ['operadora', 'qtd_lancamentos', 'valor_total']
-            resultados_query = query.with_entities(
-                Operadora.nome,
-                func.sum(Lancamento.quantidade), # <-- CORRIGIDO AQUI
-                func.sum(Lancamento.valor_total_repasse)
-            ).group_by(Operadora.nome).order_by(Operadora.nome).all()
+        # Relatório DETALHADO (aqui aplicamos a paginação)
+        else:
+            page = request.args.get('page', 1, type=int)
+            per_page = 50 # 50 itens por página, você pode ajustar
+            
+            pagination = query.order_by(Lancamento.data.desc()).paginate(
+                page=page, per_page=per_page, error_out=False
+            )
+            
+            # Formata os dados da página atual para JSON
+            lista_de_resultados = []
+            for lancamento in pagination.items:
+                lista_de_resultados.append({
+                    "data": lancamento.data.isoformat(),
+                    "profissional": lancamento.user.nome_completo,
+                    "operadora": lancamento.operadora.nome,
+                    "servico": lancamento.servico.nome,
+                    "qtd": lancamento.quantidade,
+                    "valor_total": lancamento.valor_total_repasse,
+                    "status": lancamento.status_aprovacao
+                })
 
-        elif 'servico' in group_by_fields:
-            headers = ['servico', 'qtd_lancamentos', 'valor_total']
-            resultados_query = query.with_entities(
-                Servico.nome,
-                func.sum(Lancamento.quantidade), # <-- CORRIGIDO AQUI
-                func.sum(Lancamento.valor_total_repasse)
-            ).group_by(Servico.nome).order_by(Servico.nome).all()
+            # Guarda as informações da paginação para enviar ao frontend
+            pagination_info = {
+                'page': pagination.page,
+                'per_page': pagination.per_page,
+                'total_pages': pagination.pages,
+                'total_items': pagination.total,
+                'has_next': pagination.has_next,
+                'has_prev': pagination.has_prev,
+                'next_num': pagination.next_num,
+                'prev_num': pagination.prev_num
+            }
 
-        elif 'mes' in group_by_fields:
-            headers = ['mes_ano', 'qtd_lancamentos', 'valor_total']
-            resultados_query = query.with_entities(
-                func.date_format(Lancamento.data, '%Y-%m'),
-                func.sum(Lancamento.quantidade), # <-- CORRIGIDO AQUI
-                func.sum(Lancamento.valor_total_repasse)
-            ).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
-        
-        else: # 'detalhado'
-            headers = ['data', 'profissional', 'operadora', 'servico', 'qtd', 'valor_total', 'status']
-            resultados_query = query.with_entities(Lancamento.data, User.nome_completo, Operadora.nome, Servico.nome, Lancamento.quantidade, Lancamento.valor_total_repasse, Lancamento.status_aprovacao).order_by(Lancamento.data.desc()).all()
-        
-        # --- PASSO 3: TRANSFORMAR OS RESULTADOS NUM FORMATO JSON AMIGÁVEL ---
-        lista_de_resultados = [dict(zip(headers, row)) for row in resultados_query]
-
-        # --- PASSO 4: RETORNAR A RESPOSTA EM JSON ---
+        # --- PASSO 3: RETORNAR A RESPOSTA EM JSON (agora com dados de paginação) ---
         return jsonify({
             'success': True,
             'filtros_aplicados': {k: v for k, v in filtros.items() if v is not None},
-            'resultados': lista_de_resultados
+            'resultados': lista_de_resultados,
+            'pagination_info': pagination_info # <-- NOVA INFORMAÇÃO!
         })
 
     except Exception as e:
-        print(f"Erro na API de relatórios: {e}") 
+        print(f"Erro na API de relatórios: {e}")
         return jsonify({'success': False, 'message': 'Ocorreu um erro interno.'}), 500
 if __name__ == '__main__':
     app.run(debug=True)

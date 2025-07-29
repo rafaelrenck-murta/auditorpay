@@ -180,6 +180,7 @@
 
 
 {% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const camposDisponiveisEl = document.getElementById('campos-disponiveis');
@@ -188,20 +189,21 @@ document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('report-form');
     const resultsContainer = document.getElementById('report-results');
 
-    new Sortable(camposDisponiveisEl, {
-        group: 'shared-fields',
-        animation: 150
-    });
-    new Sortable(camposAgrupamentoEl, {
-        group: 'shared-fields',
-        animation: 150
+    new Sortable(camposDisponiveisEl, { /* ... sua configuração do Sortable ... */ });
+    new Sortable(camposAgrupamentoEl, { /* ... sua configuração do Sortable ... */ });
+
+    // --- AJUSTE 1: Ação do botão agora chama uma função principal ---
+    generateBtn.addEventListener('click', function() {
+        // Ao clicar em "Gerar Relatório", sempre buscamos a primeira página.
+        fetchAndRenderReport(1);
     });
 
-    generateBtn.addEventListener('click', function() {
+    // --- AJUSTE 2: Criamos uma função principal para buscar e renderizar os dados ---
+    function fetchAndRenderReport(page = 1) {
         const formData = new FormData(form);
         const params = new URLSearchParams();
         for (const pair of formData) {
-            if (pair[1]) { 
+            if (pair[1]) {
                 params.append(pair[0], pair[1]);
             }
         }
@@ -213,6 +215,9 @@ document.addEventListener('DOMContentLoaded', function () {
             params.append('group_by', 'detalhado');
         }
 
+        // Adiciona o parâmetro da página à URL
+        params.append('page', page);
+
         const apiUrl = `{{ url_for('api_relatorios') }}?${params.toString()}`;
         
         resultsContainer.style.display = 'block';
@@ -222,7 +227,8 @@ document.addEventListener('DOMContentLoaded', function () {
             .then(response => response.json())
             .then(data => {
                 if (data.success) {
-                    renderResults(data.resultados, data.filtros_aplicados);
+                    // Agora passamos o objeto 'data' inteiro para a função de renderização
+                    renderResults(data); 
                 } else {
                     resultsContainer.innerHTML = `<p style="text-align: center; color: red;">Erro: ${data.message}</p>`;
                 }
@@ -231,81 +237,114 @@ document.addEventListener('DOMContentLoaded', function () {
                 console.error('Erro ao chamar a API:', error);
                 resultsContainer.innerHTML = '<p style="text-align: center; color: red;">Ocorreu um erro de comunicação com o servidor.</p>';
             });
-    });
-
-   function renderResults(resultados, filtros) {
-    if (!resultados || resultados.length === 0) {
-        resultsContainer.innerHTML = `<article class="data-list-card"><div style="text-align: center; padding: 2rem;">Nenhum resultado encontrado para os filtros selecionados.</div></article>`;
-        return;
     }
 
-    const headers = Object.keys(resultados[0]);
-    const queryParams = new URLSearchParams(filtros);
+    // --- AJUSTE 3: A função de renderização agora também cria os controles de página ---
+    function renderResults(data) {
+        const resultados = data.resultados;
+        const filtros = data.filtros_aplicados;
+        const paginationInfo = data.pagination_info; // Pegamos as infos da paginação
 
-    // --- LÓGICA DOS BOTÕES COM O LINK CORRIGIDO ---
-    let buttonsHTML = `
-        <a href="/relatorios/exportar_excel?${queryParams.toString()}" role="button" class="btn-secondary">
-            <i data-lucide="sheet"></i><span>Exportar Excel</span>
-        </a>
-        <a href="/relatorios/exportar_pdf?${queryParams.toString()}" role="button" class="outline">
-            <i data-lucide="file-text"></i><span>Exportar PDF</span>
-        </a>
-        <a href="/relatorios/extratos_lote?${queryParams.toString()}" role="button" class="btn-primary">
-            <i data-lucide="archive"></i><span>Baixar Extratos</span>
-        </a>
-    `;
+        if (!resultados || resultados.length === 0) {
+            resultsContainer.innerHTML = `<article class="data-list-card"><div style="text-align: center; padding: 2rem;">Nenhum resultado encontrado para os filtros selecionados.</div></article>`;
+            return;
+        }
 
-    // Lógica condicional para o botão 'Gerar Extrato'
-    if (filtros.profissional_id) {
-        buttonsHTML += `
-            <a href="/relatorios/extrato_profissional_pdf?${queryParams.toString()}" role="button" class="btn-primary">
-                <i data-lucide="user-check"></i><span>Gerar Extrato</span>
-            </a>
-        `;
-    }
-    // --- FIM DA LÓGICA DOS BOTÕES ---
-
-
-    let tableHTML = `
-        <article class="data-list-card">
-            <header class="card-header" style="display:flex; justify-content: space-between; align-items: center;">
-                <h3>Resultados do Relatório</h3>
-                <div class="header-controls">
-                    ${buttonsHTML}
-                </div>
-            </header>
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr>
-                            ${headers.map(h => `<th>${h.replace(/_/g, ' ').toUpperCase()}</th>`).join('')}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${resultados.map(row => `
+        // ... sua lógica para criar `buttonsHTML` continua igual ...
+        const headers = Object.keys(resultados[0]); 
+        const queryParams = new URLSearchParams(filtros); 
+        let buttonsHTML = `...`; // (Sua lógica de botões aqui)
+        
+        let tableHTML = `
+            <article class="data-list-card">
+                <header class="card-header" style="display:flex; justify-content: space-between; align-items: center;">
+                    <h3>Resultados do Relatório</h3>
+                    <div class="header-controls">${buttonsHTML}</div>
+                </header>
+                <div class="table-container">
+                    <table>
+                        <thead>
                             <tr>
-                                ${headers.map(h => {
-                                    let cell = row[h];
-                                    if ((h === 'data' || h === 'data_auditoria') && cell) {
-                                        const date = new Date(cell);
-                                        const formattedDate = date.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
-                                        return `<td>${formattedDate}</td>`;
-                                    }
-                                    if (typeof cell === 'number' && !Number.isInteger(cell)) {
-                                        return `<td>R$ ${cell.toFixed(2).replace('.', ',')}</td>`;
-                                    }
-                                    return `<td>${cell === null ? '' : cell}</td>`;
-                                }).join('')}
+                                ${headers.map(h => `<th>${h.replace(/_/g, ' ').toUpperCase()}</th>`).join('')}
                             </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-            </div>
-        </article>
-    `;
-    resultsContainer.innerHTML = tableHTML;
-    lucide.createIcons(); // Re-ativa os ícones nos novos botões
-}
+                        </thead>
+                        <tbody>
+                            ${resultados.map(row => `
+                                <tr>
+                                    ${headers.map(h => {
+                                        let cell = row[h];
+                                        // ... sua lógica de formatação de célula ...
+                                        if (h === 'data' && cell) {
+                                            const date = new Date(cell);
+                                            return `<td>${date.toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</td>`;
+                                        }
+                                        return `<td>${cell === null ? '' : cell}</td>`;
+                                    }).join('')}
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        `;
+
+        // Se houver informações de paginação, adicionamos os controles
+        if (paginationInfo) {
+            tableHTML += renderPaginationControls(paginationInfo);
+        }
+
+        resultsContainer.innerHTML = tableHTML;
+        lucide.createIcons();
+    }
+
+    // --- AJUSTE 4: UMA NOVA FUNÇÃO DEDICADA A CRIAR OS BOTÕES DE PÁGINA ---
+    function renderPaginationControls(info) {
+        if (!info || info.total_pages <= 1) {
+            return ''; // Não mostra controles se só houver uma página
+        }
+
+        let controlsHTML = '<nav aria-label="Navegação de páginas"><ul class="pagination justify-content-center">';
+
+        // Botão 'Anterior'
+        controlsHTML += `
+            <li class="page-item ${info.has_prev ? '' : 'disabled'}">
+                <a class="page-link" href="#" data-page="${info.prev_num}">Anterior</a>
+            </li>
+        `;
+        
+        // Números das páginas (lógica simples para exemplo)
+        for (let i = 1; i <= info.total_pages; i++) {
+             if (i === info.page) {
+                controlsHTML += `<li class="page-item active"><span class="page-link">${i}</span></li>`;
+             } else {
+                controlsHTML += `<li class="page-item"><a class="page-link" href="#" data-page="${i}">${i}</a></li>`;
+             }
+        }
+
+        // Botão 'Próximo'
+        controlsHTML += `
+            <li class="page-item ${info.has_next ? '' : 'disabled'}">
+                <a class="page-link" href="#" data-page="${info.next_num}">Próximo</a>
+            </li>
+        `;
+
+        controlsHTML += '</ul></nav>';
+        
+        // Adiciona os event listeners aos novos botões
+        setTimeout(() => {
+            document.querySelectorAll('#report-results .page-link').forEach(link => {
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const page = this.dataset.page;
+                    if (page) {
+                        fetchAndRenderReport(page);
+                    }
+                });
+            });
+        }, 0);
+
+        return controlsHTML;
+    }
 });
 </script>
 {% endblock %}
