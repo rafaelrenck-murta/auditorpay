@@ -1,11 +1,9 @@
 services:
-  # Serviço da Aplicação Web (Flask)
   web:
     build: .
-    ports:
-      - "80:5000"  # Mapeia a porta 80 do seu PC para a porta 5000 do contentor
+    network_mode: host  # <--- LINHA ADICIONADA
+    # A seção 'ports' foi removida porque não é mais necessária
     volumes:
-      - .:/app    # "Espelha" a sua pasta de código local para dentro do contentor
+      - .:/app
     env_file:
-      - .env.docker # Carrega as variáveis de ambiente a partir de um ficheiro
-    # A linha 'depends_on' foi removida
+      - .env.docker
