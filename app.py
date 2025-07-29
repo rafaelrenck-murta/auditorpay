@@ -1592,7 +1592,7 @@ def relatorios_page():
                 func.sum(Lancamento.valor_total_repasse)
             ).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
 
-       else: # 'detalhado'
+    else: # 'detalhado'
         headers = ['Data', 'Profissional', 'Operadora', 'Serviço', 'Qtd', 'Valor Total', 'Status']
         
         # 1. Adicionamos a lógica de paginação, igual à sua outra página
