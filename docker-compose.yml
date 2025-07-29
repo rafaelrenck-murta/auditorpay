@@ -2,7 +2,7 @@ services:
   web:
     build: .
     ports:
-      - "80:5000"  # <--- COLOQUE ISTO DE VOLTA
+      - "80:80"  # <--- COLOQUE ISTO DE VOLTA
     # A linha network_mode: host foi removida
     volumes:
       - .:/app
