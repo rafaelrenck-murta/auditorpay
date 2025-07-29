@@ -1,8 +1,9 @@
 services:
   web:
     build: .
-    network_mode: host  # <--- LINHA ADICIONADA
-    # A seção 'ports' foi removida porque não é mais necessária
+    ports:
+      - "80:5000"  # <--- COLOQUE ISTO DE VOLTA
+    # A linha network_mode: host foi removida
     volumes:
       - .:/app
     env_file:
