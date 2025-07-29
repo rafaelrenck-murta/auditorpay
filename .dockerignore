@@ -1,18 +1,21 @@
-# Ficheiro .dockerignore
+# Ignorar ambiente virtual do Python
+.venv
+venv
+env
 
-# Ignora o ambiente virtual
-venv/
-.venv/
-
-# Ignora os ficheiros de segredos
-.env
-.env.docker
-
-# Ignora ficheiros de cache do Python
+# Ignorar cache e ficheiros compilados do Python
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
 
-# Ignora ficheiros do Git e VSCode
-.git
-.gitignore
+# Ignorar ficheiros de configuração de IDEs e editores
 .vscode/
+.idea/
+
+# Ignorar diretório do Git
+.git/
+.gitignore
+
+# Ignorar ficheiro de ambiente local (deve ser gerido pelo docker-compose)
+.env

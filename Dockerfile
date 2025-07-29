@@ -1,30 +1,29 @@
-# Usa uma imagem oficial do Python como base. A versão 'slim' é mais leve.
+# Usa uma imagem oficial do Python como base.
 FROM python:3.10-slim
 
-# Define o diretório de trabalho dentro do contentor
+# Define o diretório de trabalho
 WORKDIR /app
 
-# Atualiza os pacotes do sistema e instala as dependências do WeasyPrint
-# Isto resolve o problema de ter de instalar coisas manualmente no servidor!
+# Atualiza os pacotes e instala TODAS as dependências do WeasyPrint
 RUN apt-get update && apt-get install -y \
     build-essential \
     libpango-1.0-0 \
     libcairo2 \
     libgdk-pixbuf2.0-0 \
+    libpangoft2-1.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copia o ficheiro de dependências do Python para dentro do contentor
+# Copia o ficheiro de dependências
 COPY requirements.txt .
 
-# Instala as dependências do Python. Adicionamos Gunicorn para rodar em produção.
+# Instala as dependências do Python
 RUN pip install --no-cache-dir -r requirements.txt gunicorn
 
-# Copia todo o resto do seu código para dentro do contentor
+# Copia o resto do código
 COPY . .
 
-# Expõe a porta que o Gunicorn irá usar dentro do contentor
+# Expõe a porta
 EXPOSE 5000
 
-# O comando para iniciar a sua aplicação quando o contentor arrancar
-# Usa Gunicorn, um servidor de produção, em vez do servidor de desenvolvimento do Flask.
+# Comando para iniciar a aplicação
 CMD ["gunicorn", "--bind", "0.0.0.0:5000", "app:app"]
