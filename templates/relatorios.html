@@ -240,20 +240,44 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // --- AJUSTE 3: A função de renderização agora também cria os controles de página ---
-    function renderResults(data) {
+     function renderResults(data) {
         const resultados = data.resultados;
         const filtros = data.filtros_aplicados;
-        const paginationInfo = data.pagination_info; // Pegamos as infos da paginação
+        const paginationInfo = data.pagination_info;
 
         if (!resultados || resultados.length === 0) {
             resultsContainer.innerHTML = `<article class="data-list-card"><div style="text-align: center; padding: 2rem;">Nenhum resultado encontrado para os filtros selecionados.</div></article>`;
             return;
         }
 
-        // ... sua lógica para criar `buttonsHTML` continua igual ...
-        const headers = Object.keys(resultados[0]); 
-        const queryParams = new URLSearchParams(filtros); 
-        let buttonsHTML = `...`; // (Sua lógica de botões aqui)
+        // ================================================================
+        // !! INÍCIO DA CORREÇÃO: LÓGICA DOS BOTÕES REINTEGRADA AQUI !!
+        // ================================================================
+        const queryParams = new URLSearchParams(filtros);
+        let buttonsHTML = `
+            <a href="/relatorios/exportar_excel?${queryParams.toString()}" role="button" class="btn-secondary">
+                <i data-lucide="sheet"></i><span>Exportar Excel</span>
+            </a>
+            <a href="/relatorios/exportar_pdf?${queryParams.toString()}" role="button" class="outline">
+                <i data-lucide="file-text"></i><span>Exportar PDF</span>
+            </a>
+            <a href="/relatorios/extratos_lote?${queryParams.toString()}" role="button" class="btn-primary">
+                <i data-lucide="archive"></i><span>Baixar Extratos</span>
+            </a>
+        `;
+
+        if (filtros.profissional_id) {
+            buttonsHTML += `
+                <a href="/relatorios/extrato_profissional_pdf?${queryParams.toString()}" role="button" class="btn-primary">
+                    <i data-lucide="user-check"></i><span>Gerar Extrato</span>
+                </a>
+            `;
+        }
+        // ================================================================
+        // !! FIM DA CORREÇÃO !!
+        // ================================================================
+
+        const headers = Object.keys(resultados[0]);
         
         let tableHTML = `
             <article class="data-list-card">
@@ -273,10 +297,12 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <tr>
                                     ${headers.map(h => {
                                         let cell = row[h];
-                                        // ... sua lógica de formatação de célula ...
                                         if (h === 'data' && cell) {
                                             const date = new Date(cell);
                                             return `<td>${date.toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</td>`;
+                                        }
+                                        if (typeof cell === 'number' && !Number.isInteger(cell)) {
+                                            return `<td>R$ ${cell.toFixed(2).replace('.', ',')}</td>`;
                                         }
                                         return `<td>${cell === null ? '' : cell}</td>`;
                                     }).join('')}
@@ -288,7 +314,6 @@ document.addEventListener('DOMContentLoaded', function () {
             </article>
         `;
 
-        // Se houver informações de paginação, adicionamos os controles
         if (paginationInfo) {
             tableHTML += renderPaginationControls(paginationInfo);
         }
