@@ -1790,7 +1790,22 @@ def exportar_relatorio_pdf():
         return redirect(url_for('relatorios_page'))
 
 @app.route('/lancamento/marcar_pago/<int:id>', methods=['POST'])
+@login_required # É uma boa prática garantir que o usuário está logado aqui
 def marcar_pago(id):
+    # ================================================================
+    # !! INÍCIO DA ADIÇÃO: Verificação de Permissão !!
+    # ================================================================
+    # Usamos o método .pode() que já existe no seu modelo User.
+    # Esta linha verifica se o usuário logado NÃO PODE executar a ação.
+    if not current_user.pode('marcar_como_pago'):
+        # Se não tiver a permissão, exibe uma mensagem de erro...
+        flash('Você não tem permissão para executar esta ação.', 'danger')
+        # ...e interrompe a função, redirecionando o usuário.
+        return redirect(url_for('financeiro_page'))
+    # ================================================================
+    # !! FIM DA ADIÇÃO !!
+    # ================================================================
+
     lancamento = Lancamento.query.get_or_404(id)
     
     # Regra de negócio: só se pode marcar como 'Pago' o que já foi 'Aprovado'
