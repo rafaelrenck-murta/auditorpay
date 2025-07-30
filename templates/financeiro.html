@@ -194,29 +194,46 @@
             <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
             <td><span class="status-badge status-{{ lancamento.status_aprovacao|lower }}">{{ lancamento.status_aprovacao }}</span></td>
             <td class="actions-cell">
-                {% if lancamento.status_aprovacao == 'Pendente' %}
-                    <form method="POST" action="{{ url_for('aprovar_lancamento', id=lancamento.id) }}" style="display: inline;">
-                        <button type="submit" class="btn-sm btn-success" onclick="return confirm('Tem a certeza que deseja APROVAR este lançamento?');">
-                            <i data-lucide="check-circle"></i> <span>Aprovar</span>
-                        </button>
-                    </form>
-                    <button type="button" class="btn-sm btn-danger btn-reprovar" data-lancamento-id="{{ lancamento.id }}">
-                        <i data-lucide="x-circle"></i> <span>Reprovar</span>
-                    </button>
-                {% elif lancamento.status_aprovacao == 'Aprovado' %}
-                    <form method="POST" action="{{ url_for('marcar_pago', id=lancamento.id) }}" style="display: inline;">
-                        <button type="submit" class="btn-sm btn-primary">
-                            <i data-lucide="dollar-sign"></i> <span>Marcar como Pago</span>
-                        </button>
-                    </form>
-                {% elif lancamento.status_aprovacao == 'Pago' %}
-                    <form method="POST" action="{{ url_for('marcar_nao_pago', id=lancamento.id) }}" style="display: inline;">
-                        <button type="submit" class="btn-sm outline">
-                            <i data-lucide="rotate-ccw"></i> <span>Reverter</span>
-                        </button>
-                    </form>
-                {% endif %}
-            </td>
+    
+    {# As ações de Aprovar/Reprovar não mudam, pois o Supervisor pode executá-las #}
+    {% if lancamento.status_aprovacao == 'Pendente' %}
+        <form method="POST" action="{{ url_for('aprovar_lancamento', id=lancamento.id) }}" style="display: inline;">
+            <button type="submit" class="btn-sm btn-success" onclick="return confirm('Tem a certeza que deseja APROVAR este lançamento?');">
+                <i data-lucide="check-circle"></i> <span>Aprovar</span>
+            </button>
+        </form>
+        <button type="button" class="btn-sm btn-danger btn-reprovar" data-lancamento-id="{{ lancamento.id }}">
+            <i data-lucide="x-circle"></i> <span>Reprovar</span>
+        </button>
+    {% endif %}
+
+    {# ==================================================================== #}
+    {# !! INÍCIO DA ADIÇÃO: Verificação de Permissão para Pagamentos !! #}
+    {# ==================================================================== #}
+
+    {# Este bloco inteiro só será renderizado se o usuário tiver a permissão 'marcar_como_pago' #}
+    {% if current_user.pode('marcar_como_pago') %}
+
+        {# Se a permissão existir, então verificamos o status para mostrar o botão correto #}
+        {% if lancamento.status_aprovacao == 'Aprovado' %}
+            <form method="POST" action="{{ url_for('marcar_pago', id=lancamento.id) }}" style="display: inline;">
+                <button type="submit" class="btn-sm btn-primary">
+                    <i data-lucide="dollar-sign"></i> <span>Marcar como Pago</span>
+                </button>
+            </form>
+        {% elif lancamento.status_aprovacao == 'Pago' %}
+            <form method="POST" action="{{ url_for('marcar_nao_pago', id=lancamento.id) }}" style="display: inline;">
+                <button type="submit" class="btn-sm outline">
+                    <i data-lucide="rotate-ccw"></i> <span>Reverter</span>
+                </button>
+            </form>
+        {% endif %}
+
+    {% endif %}
+    {# ==================================================================== #}
+    {# !! FIM DA ADIÇÃO !! #}
+    {# ==================================================================== #}
+</td>
         </tr>
     {% else %}
         <tr>
