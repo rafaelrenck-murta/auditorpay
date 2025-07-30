@@ -177,7 +177,62 @@
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+<script>
+    (function() {
+        // --- CONFIGURAÇÃO ---
+        // Tempo em minutos. Mude aqui se precisar de um tempo diferente.
+        const TEMPO_EM_MINUTOS = 0.1;
+        // Converte minutos para milissegundos
+        const TEMPO_LIMITE_MS = TEMPO_EM_MINUTOS * 60 * 1000;
+        
+        // Variável para guardar o nosso cronômetro
+        let cronometroDeInatividade;
 
+        // Função que efetivamente faz o logout
+        function fazerLogout() {
+            // Apenas para depuração, você pode ver esta mensagem no console do navegador (F12)
+            console.log(`Usuário inativo por ${TEMPO_EM_MINUTOS} minutos. A deslogar...`);
+            
+            // Redireciona para a sua rota de logout do Flask.
+            // O url_for garante que o link estará sempre correto.
+            window.location.href = "{{ url_for('logout_page') }}";
+        }
+
+        // Função que ZERA e REINICIA o cronômetro
+        function reiniciarCronometro() {
+            // Limpa o cronômetro que estava a correr antes
+            clearTimeout(cronometroDeInatividade);
+            
+            // Inicia um novo cronômetro que, se chegar ao fim, chamará a função de logout
+            cronometroDeInatividade = setTimeout(fazerLogout, TEMPO_LIMITE_MS);
+        }
+
+        // Esta função é o ponto de partida. Ela adiciona os "escutadores" de atividade.
+        function iniciarMonitoramento() {
+            // Lista de eventos que consideraremos como "atividade do usuário"
+            const eventosDeAtividade = [
+                'mousemove',  // Mexer o rato
+                'mousedown',  // Clicar com o rato
+                'keypress',   // Pressionar uma tecla
+                'scroll',     // Rolar a página
+                'touchstart'  // Toque em ecrãs touch
+            ];
+
+            // Adiciona um "escutador" para cada evento. Qualquer um deles vai reiniciar o cronómetro.
+            eventosDeAtividade.forEach(function(evento) {
+                window.addEventListener(evento, reiniciarCronometro);
+            });
+
+            // Inicia o cronômetro pela primeira vez quando a página carrega
+            reiniciarCronometro();
+        }
+
+        // Chama a função principal para começar a monitorizar a atividade
+        iniciarMonitoramento();
+
+    })();
+    </script>
+    {% endblock %}
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             // 1. Ativação dos ícones Lucide
