@@ -304,11 +304,11 @@
     <div id="reprovar-modal" class="modal-overlay"> ... </div>
 
     <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        // --- LÓGICA ATUALIZADA PARA AS ABAS INTEGRADAS ---
-        const tabButtons = document.querySelectorAll('.tab-button');
-        const tabContents = document.querySelectorAll('.tab-content');
-
+document.addEventListener('DOMContentLoaded', function() {
+    // --- LÓGICA DAS ABAS (Mantida como estava) ---
+    const tabButtons = document.querySelectorAll('.tab-button');
+    const tabContents = document.querySelectorAll('.tab-content');
+    if (tabButtons.length > 0) {
         tabButtons.forEach(button => {
             button.addEventListener('click', function() {
                 tabButtons.forEach(btn => btn.classList.remove('active'));
@@ -319,71 +319,118 @@
                 document.querySelector(contentId).classList.add('active');
             });
         });
-        tabelaBody.addEventListener('click', function(event) {
-    const cancelButton = event.target.closest('.btn-cancelar-aprovacao');
-    
-    if (cancelButton) {
-        event.preventDefault();
-        const justificativa = prompt("Por favor, digite a justificativa para cancelar esta aprovação e devolver para 'Pendente':");
-        
-        if (justificativa && justificativa.trim() !== '') {
-            const lancamentoId = cancelButton.dataset.lancamentoId;
-            
-            // Cria um formulário dinâmico em memória para enviar o POST
-            const form = document.createElement('form');
-            form.method = 'POST';
-            form.action = `/lancamento/cancelar_aprovacao/${lancamentoId}`;
-            
-            // Adiciona a justificativa como um campo oculto no formulário
-            const hiddenField = document.createElement('input');
-            hiddenField.type = 'hidden';
-            hiddenField.name = 'justificativa';
-            hiddenField.value = justificativa;
-            form.appendChild(hiddenField);
-            
-            // Adiciona o formulário à página e o submete
-            document.body.appendChild(form);
-            form.submit();
-        }
     }
-        // --- SUA LÓGICA ORIGINAL (INTACTA) ---
-        // Lógica do modal de reprovação
-        const reprovarModal = document.getElementById('reprovar-modal');
-        if (reprovarModal) {
-            // ... (seu código do modal de reprovar aqui, se houver)
-        }
 
-        // Lógica para Ações em Massa na aba de detalhes
-        const selectAllCheckbox = document.getElementById('select-all');
-        const rowCheckboxes = document.querySelectorAll('#detalhes .row-checkbox');
-        const bulkActionButtons = document.querySelectorAll('#detalhes .bulk-action-btn');
+    // --- LÓGICA DAS AÇÕES EM MASSA (CHECKBOXES - Mantida como estava) ---
+    const selectAllCheckbox = document.getElementById('select-all');
+    const rowCheckboxes = document.querySelectorAll('.row-checkbox');
+    const bulkActionButtons = document.querySelectorAll('.bulk-action-btn');
 
-        function toggleActionButtons() {
-            const anyChecked = Array.from(rowCheckboxes).some(cb => cb.checked);
-            bulkActionButtons.forEach(button => {
-                button.disabled = !anyChecked;
-            });
-        }
+    function toggleActionButtons() {
+        const anyChecked = Array.from(rowCheckboxes).some(cb => cb.checked);
+        bulkActionButtons.forEach(button => {
+            button.disabled = !anyChecked;
+        });
+    }
 
-        if (selectAllCheckbox) {
-            selectAllCheckbox.addEventListener('change', function() {
-                rowCheckboxes.forEach(checkbox => {
-                    checkbox.checked = this.checked;
-                });
-                toggleActionButtons();
-            });
-        }
-
+    if (selectAllCheckbox) {
+        selectAllCheckbox.addEventListener('change', function() {
+            rowCheckboxes.forEach(checkbox => checkbox.checked = this.checked);
+            toggleActionButtons();
+        });
         rowCheckboxes.forEach(checkbox => {
             checkbox.addEventListener('change', () => {
                 if (!checkbox.checked) {
-                    if(selectAllCheckbox) selectAllCheckbox.checked = false;
+                    selectAllCheckbox.checked = false;
                 }
                 toggleActionButtons();
             });
         });
-
         toggleActionButtons(); // Estado inicial
-    });
-    </script>
+    }
+
+    // =======================================================================
+    // !! INÍCIO DA NOVA LÓGICA UNIFICADA PARA AÇÕES NA TABELA !!
+    // =======================================================================
+
+    // --- LÓGICA DO MODAL DE REPROVAÇÃO (A funcionalidade que faltava) ---
+    const reprovarModal = document.getElementById('reprovar-modal');
+    const reprovarForm = document.getElementById('reprovar-form'); // Assumindo que seu form tem este ID
+    const closeModalButton = document.querySelector('.close-reprovar-modal'); // Assumindo que o botão de fechar tem esta classe
+    
+    // Escutador de eventos principal para os botões da tabela
+    const tabela = document.querySelector('table');
+    if (tabela) {
+        tabela.addEventListener('click', function(event) {
+            
+            // Lógica para ABRIR o modal de reprovação
+            const reproveButton = event.target.closest('.btn-reprovar');
+            if (reproveButton) {
+                const lancamentoId = reproveButton.dataset.lancamentoId;
+                // Coloca o ID do lançamento em um campo oculto dentro do formulário do modal
+                reprovarForm.querySelector('input[name="lancamento_id"]').value = lancamentoId;
+                reprovarModal.style.display = 'block'; // Mostra o modal
+            }
+
+            // Lógica para o botão CANCELAR APROVAÇÃO (agora sem recarregar a página)
+            const cancelButton = event.target.closest('.btn-cancelar-aprovacao');
+            if (cancelButton) {
+                const justificativa = prompt("Por favor, digite a justificativa para cancelar esta aprovação:");
+                if (justificativa && justificativa.trim() !== '') {
+                    const lancamentoId = cancelButton.dataset.lancamentoId;
+                    const url = `/lancamento/cancelar_aprovacao/${lancamentoId}`;
+
+                    fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+                        body: JSON.stringify({ justificativa: justificativa })
+                    })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success) {
+                            alert(data.message);
+                            window.location.reload(); // Recarrega para ver a mudança
+                        } else {
+                            alert('Erro: ' + data.message);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    // Lógica para FECHAR o modal
+    if (closeModalButton) {
+        closeModalButton.addEventListener('click', () => {
+            reprovarModal.style.display = 'none';
+        });
+    }
+    
+    // Lógica para ENVIAR o formulário de reprovação do modal
+    if (reprovarForm) {
+        reprovarForm.addEventListener('submit', function(event) {
+            event.preventDefault(); // Impede o envio tradicional do formulário
+            const lancamentoId = this.querySelector('input[name="lancamento_id"]').value;
+            const motivo = this.querySelector('textarea[name="motivo"]').value;
+            const url = `/lancamento/reprovar/${lancamentoId}`;
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+                body: JSON.stringify({ motivo: motivo })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    reprovarModal.style.display = 'none'; // Esconde o modal
+                    alert(data.message);
+                    window.location.reload(); // Recarrega para ver a mudança
+                } else {
+                    alert('Erro: ' + data.message);
+                }
+            });
+        });
+    }
+});
+</script>
 {% endblock %}

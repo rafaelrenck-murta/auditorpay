@@ -2261,7 +2261,7 @@ def cancelar_aprovacao(id):
         return redirect(url_for('financeiro_page'))
 
     # 3. Pega a justificativa enviada pelo frontend
-    justificativa = request.form.get('justificativa')
+    justificativa = request.get_json().get('justificativa')
     if not justificativa or not justificativa.strip():
         flash('Uma justificativa é obrigatória para cancelar a aprovação.', 'danger')
         return redirect(url_for('financeiro_page'))
