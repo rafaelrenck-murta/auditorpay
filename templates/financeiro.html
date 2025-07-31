@@ -393,7 +393,6 @@ document.addEventListener('DOMContentLoaded', function() {
     function fetchAction(url, options) {
         // Adiciona o CSRF Token a todas as requisições, se não houver
         if (!options.headers) options.headers = {};
-        options.headers['X-CSRFToken'] = '{{ csrf_token() }}';
 
         fetch(url, options)
             .then(response => {
