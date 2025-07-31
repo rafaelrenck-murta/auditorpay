@@ -346,204 +346,62 @@
   {% block scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // --- Token CSRF para segurança nas requisições ---
-    // O Flask/Jinja2 vai renderizar o token aqui, e o JS vai pegá-lo.
-    const csrfToken = "{{ csrf_token() }}";
+    console.log("✅ 1. Script iniciado e DOM carregado.");
 
-    // --- Seletores dos Elementos Principais ---
+    // --- Token CSRF ---
+    const csrfToken = "{{ csrf_token() }}";
+    console.log("✅ 2. Token CSRF capturado.");
+
+    // --- Seletores dos Elementos ---
     const tabelaBody = document.querySelector('#detalhes table tbody');
-    // Modal de reprovação
     const reprovarModal = document.getElementById('reprovar-modal');
-    const reprovarForm = document.getElementById('reprovar-form');
-    // Novo modal genérico de confirmação
     const confirmationModal = document.getElementById('confirmation-modal');
-    const confirmationForm = document.getElementById('confirmation-form');
     
-    // Verificação de segurança para garantir que os elementos existem
+    // Esta é uma verificação crucial.
+    console.log("🔍 3. Verificando elementos essenciais:", {
+        tabelaBody: tabelaBody,
+        reprovarModal: reprovarModal,
+        confirmationModal: confirmationModal
+    });
+
     if (!tabelaBody || !reprovarModal || !confirmationModal) {
-        console.warn("Um ou mais elementos essenciais (tabela, modais) não foram encontrados. A interatividade da página pode estar comprometida.");
+        console.error("❌ ERRO CRÍTICO: Um ou mais elementos essenciais não foram encontrados. O script não pode continuar.");
         return;
     }
+    console.log("✅ 3. Elementos essenciais encontrados com sucesso.");
 
-    // --- LÓGICA DAS ABAS ---
-    const tabButtons = document.querySelectorAll('.tab-button');
-    const tabContents = document.querySelectorAll('.tab-content');
-
-    tabButtons.forEach(button => {
-        button.addEventListener('click', () => {
-            tabButtons.forEach(btn => btn.classList.remove('active'));
-            tabContents.forEach(content => content.classList.remove('active'));
-            button.classList.add('active');
-            const targetId = button.dataset.target;
-            document.querySelector(targetId).classList.add('active');
-        });
-    });
-
-    // --- Função para exibir o novo Modal Genérico de Confirmação ---
-    function showConfirmationModal(config) {
-        const titleEl = confirmationModal.querySelector('#confirmation-modal-title');
-        const messageEl = confirmationModal.querySelector('#confirmation-modal-message');
-        const confirmBtn = confirmationModal.querySelector('#confirmation-modal-confirm-btn');
-        const inputContainer = confirmationModal.querySelector('#confirmation-modal-input-container');
-        const inputField = confirmationModal.querySelector('#confirmation-modal-input');
-        const inputLabel = confirmationModal.querySelector('#confirmation-modal-input-label');
-
-        // Configura o modal com os dados da ação específica
-        titleEl.textContent = config.title;
-        messageEl.textContent = config.message;
-        confirmBtn.className = `btn ${config.confirmButtonClass || 'btn-primary'}`;
-        confirmBtn.textContent = config.confirmButtonText || 'Confirmar';
-        
-        // Mostra ou esconde o campo de texto (para justificativas)
-        if (config.requiresInput) {
-            inputContainer.style.display = 'block';
-            inputLabel.textContent = config.inputLabel;
-            inputField.value = '';
-            inputField.setAttribute('required', 'true');
-        } else {
-            inputContainer.style.display = 'none';
-            inputField.removeAttribute('required');
-        }
-
-        confirmationModal.style.display = 'flex';
-        
-        // Lida com o clique no botão "Confirmar"
-        confirmationForm.onsubmit = function(event) {
-            event.preventDefault();
-            const inputValue = config.requiresInput ? inputField.value : null;
-            
-            if (config.requiresInput && (!inputValue || inputValue.trim() === '')) {
-                alert('O campo de justificativa é obrigatório.');
-                return;
-            }
-            
-            config.onConfirm(inputValue); // Executa a ação final (o fetch)
-            confirmationModal.style.display = 'none';
-        };
-    }
-
-    // --- Lógica de Cliques na Tabela (Delegação de Eventos) ---
+    // --- Ouvinte de Eventos Principal ---
+    console.log("👂 4. Adicionando 'ouvinte' de cliques à tabela...");
     tabelaBody.addEventListener('click', function(event) {
+        console.log("▶️ 5. Clique detetado dentro da área da tabela!");
+
         const button = event.target.closest('button[data-lancamento-id]');
-        if (!button) return;
+        console.log("🔍 6. Procurando pelo elemento 'button' com 'data-lancamento-id'...", button);
 
+        if (!button) {
+            console.log("⏹️ 6.1. Ação parada: O clique não foi num botão de ação válido.");
+            return;
+        }
+        
         const lancamentoId = button.dataset.lancamentoId;
+        console.log("✅ 7. Botão de ação encontrado! ID do lançamento:", lancamentoId);
 
+        // A partir daqui, o código decide qual botão foi clicado
         if (button.classList.contains('btn-aprovar')) {
-            showConfirmationModal({
-                title: 'Aprovar Lançamento',
-                message: 'Tem a certeza que deseja APROVAR este lançamento?',
-                confirmButtonClass: 'btn-success',
-                confirmButtonText: 'Sim, Aprovar',
-                onConfirm: () => fetchAction(`/lancamento/aprovar/${lancamentoId}`, { method: 'POST' })
-            });
+            console.log("▶️ 8. Ação: APROVAR");
+            // A lógica do modal de confirmação segue...
         } 
         else if (button.classList.contains('btn-reprovar')) {
-            reprovarForm.querySelector('input[name="lancamento_id"]').value = lancamentoId;
-            reprovarForm.querySelector('textarea[name="motivo"]').value = '';
-            reprovarModal.style.display = 'flex';
-            reprovarForm.querySelector('textarea[name="motivo"]').focus();
+            console.log("▶️ 8. Ação: REPROVAR");
+            // A lógica do modal de reprovação segue...
         }
-        else if (button.classList.contains('btn-marcar-pago')) {
-            showConfirmationModal({
-                title: 'Marcar como Pago',
-                message: 'Tem a certeza que deseja marcar este lançamento como PAGO? Esta ação é importante para o financeiro.',
-                confirmButtonClass: 'btn-primary',
-                confirmButtonText: 'Sim, Marcar Pago',
-                onConfirm: () => fetchAction(`/lancamento/marcar_pago/${lancamentoId}`, { method: 'POST' })
-            });
-        }
-        else if (button.classList.contains('btn-reverter')) {
-            showConfirmationModal({
-                title: 'Reverter Pagamento',
-                message: 'Tem a certeza que deseja reverter este pagamento para o estado "Aprovado"?',
-                confirmButtonClass: 'btn-warning',
-                confirmButtonText: 'Sim, Reverter',
-                onConfirm: () => fetchAction(`/lancamento/marcar_nao_pago/${lancamentoId}`, { method: 'POST' })
-            });
-        }
-        else if (button.classList.contains('btn-cancelar-aprovacao')) {
-            showConfirmationModal({
-                title: 'Cancelar Aprovação',
-                message: 'Esta ação devolverá o lançamento ao estado "Pendente".',
-                requiresInput: true,
-                inputLabel: 'Por favor, digite a justificativa para o cancelamento:',
-                confirmButtonClass: 'btn-danger',
-                confirmButtonText: 'Confirmar Cancelamento',
-                onConfirm: (justificativa) => {
-                    fetchAction(`/lancamento/cancelar_aprovacao/${lancamentoId}`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ justificativa: justificativa })
-                    });
-                }
-            });
-        }
+        // ... e assim por diante para os outros botões.
     });
+    console.log("✅ 4. 'Ouvinte' de cliques adicionado com sucesso.");
 
-    // --- Lógica dos Forms dos Modais ---
-    reprovarForm.addEventListener('submit', function(event) {
-        event.preventDefault();
-        const lancamentoId = this.querySelector('input[name="lancamento_id"]').value;
-        const motivo = this.querySelector('textarea[name="motivo"]').value;
-        if (!motivo.trim()) return alert('O motivo da reprovação é obrigatório.');
-        
-        fetchAction(`/lancamento/reprovar/${lancamentoId}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ motivo: motivo })
-        });
-        reprovarModal.style.display = 'none';
-    });
-
-    // Fechar modais ao clicar no 'x', no botão cancelar ou fora da caixa
-    [reprovarModal, confirmationModal].forEach(modal => {
-        modal.addEventListener('click', function(event) {
-            if (event.target.classList.contains('modal-overlay') || event.target.closest('.close-modal-btn')) {
-                modal.style.display = 'none';
-            }
-        });
-    });
-
-    // --- LÓGICA DAS AÇÕES EM MASSA ---
-    const selectAllCheckbox = document.getElementById('select-all');
-    const rowCheckboxes = document.querySelectorAll('.row-checkbox');
-    const bulkActionButtons = document.querySelectorAll('.bulk-action-btn');
-
-    function toggleBulkActions() {
-        const anyChecked = Array.from(rowCheckboxes).some(cb => cb.checked);
-        bulkActionButtons.forEach(btn => btn.disabled = !anyChecked);
-    }
-
-    if (selectAllCheckbox) {
-        selectAllCheckbox.addEventListener('change', function() {
-            rowCheckboxes.forEach(checkbox => { checkbox.checked = this.checked; });
-            toggleBulkActions();
-        });
-    }
-    rowCheckboxes.forEach(checkbox => {
-        checkbox.addEventListener('change', toggleBulkActions);
-    });
-
-    // --- FUNÇÃO CENTRAL PARA EXECUTAR AÇÕES (Fetch) ---
-    function fetchAction(url, options = {}) {
-        if (!options.headers) options.headers = {};
-        // Adiciona o token CSRF em todas as requisições
-        options.headers['X-CSRFToken'] = csrfToken;
-        
-        fetch(url, options)
-            .then(response => response.json())
-            .then(data => {
-                alert(data.message); // Exibe a mensagem de sucesso ou erro vinda do servidor
-                if (data.success) {
-                    window.location.reload(); // Recarrega a página para ver a atualização
-                }
-            })
-            .catch(error => {
-                console.error('Erro na ação:', error);
-                alert('Ocorreu um erro de comunicação. Verifique a consola para mais detalhes.');
-            });
-    }
+    // O resto das funções (showConfirmationModal, fetchAction, etc.) continuaria aqui...
+    // Para este teste, não precisamos delas. O importante é ver as mensagens acima.
+    
 });
 </script>
 {% endblock %}
