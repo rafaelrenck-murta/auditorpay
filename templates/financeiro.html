@@ -227,8 +227,11 @@
                     <i data-lucide="rotate-ccw"></i> <span>Reverter</span>
                 </button>
             </form>
-        {% endif %}
-
+        {% if current_user.pode('cancelar_aprovacao') %}
+        <button type="button" class="btn-sm btn-outline-danger btn-cancelar-aprovacao" data-lancamento-id="{{ lancamento.id }}">
+            <i data-lucide="undo-2"></i> <span>Cancelar Aprovação</span>
+        </button>
+    {% endif %}
     {% endif %}
     {# ==================================================================== #}
     {# !! FIM DA ADIÇÃO !! #}
@@ -316,7 +319,33 @@
                 document.querySelector(contentId).classList.add('active');
             });
         });
-
+        tabelaBody.addEventListener('click', function(event) {
+    const cancelButton = event.target.closest('.btn-cancelar-aprovacao');
+    
+    if (cancelButton) {
+        event.preventDefault();
+        const justificativa = prompt("Por favor, digite a justificativa para cancelar esta aprovação e devolver para 'Pendente':");
+        
+        if (justificativa && justificativa.trim() !== '') {
+            const lancamentoId = cancelButton.dataset.lancamentoId;
+            
+            // Cria um formulário dinâmico em memória para enviar o POST
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = `/lancamento/cancelar_aprovacao/${lancamentoId}`;
+            
+            // Adiciona a justificativa como um campo oculto no formulário
+            const hiddenField = document.createElement('input');
+            hiddenField.type = 'hidden';
+            hiddenField.name = 'justificativa';
+            hiddenField.value = justificativa;
+            form.appendChild(hiddenField);
+            
+            // Adiciona o formulário à página e o submete
+            document.body.appendChild(form);
+            form.submit();
+        }
+    }
         // --- SUA LÓGICA ORIGINAL (INTACTA) ---
         // Lógica do modal de reprovação
         const reprovarModal = document.getElementById('reprovar-modal');

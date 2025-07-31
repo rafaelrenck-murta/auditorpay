@@ -117,7 +117,8 @@ class Papel(db.Model):
             'acessar_relatorios': 'Acessar Relatórios',
             'gerir_usuarios': 'Gerir Usuários',
             'ver_auditoria': 'Ver Trilha de Auditoria',
-            'acessar_tudo': 'Acesso de Administrador Total'
+            'acessar_tudo': 'Acesso de Administrador Total',
+            'cancelar_aprovacao': 'Cancelar Aprovação de Lançamento'
         }
 
         # Garante que todos os registros de permissão existam no banco
@@ -135,9 +136,9 @@ class Papel(db.Model):
             'Auditor': ['lancar_repasse', 'acessar_relatorios'],
             'Faturista': ['lancar_repasse', 'acessar_relatorios'],
             'Supervisor': ['lancar_repasse', 'acessar_financeiro', 'acessar_relatorios'],
-            'Gerente': ['lancar_repasse', 'acessar_financeiro', 'acessar_relatorios'],
+            'Gerente': ['lancar_repasse', 'acessar_financeiro', 'acessar_relatorios', 'cancelar_aprovacao'], # <-- ADICIONE AQUI
             'Financeiro': ['acessar_financeiro', 'marcar_como_pago', 'acessar_roi'],
-            'Administrador': ['acessar_tudo', 'ver_auditoria']
+            'Administrador': ['acessar_tudo', 'ver_auditoria', 'cancelar_aprovacao'] # <-- E AQUI
         }
 
         # Garante que todos os papéis existam e associa suas permissões
@@ -2243,6 +2244,52 @@ def reprovar_lancamento(id):
     except Exception as e:
         db.session.rollback()
         flash(f'Ocorreu um erro ao reprovar o lançamento: {e}', 'danger')
+    return redirect(url_for('financeiro_page'))
+@app.route('/lancamento/cancelar_aprovacao/<int:id>', methods=['POST'])
+@login_required
+def cancelar_aprovacao(id):
+    # 1. Checa se o usuário tem a permissão que acabamos de criar
+    if not current_user.pode('cancelar_aprovacao'):
+        flash('Você não tem permissão para executar esta ação.', 'danger')
+        return redirect(url_for('financeiro_page'))
+
+    lancamento = Lancamento.query.get_or_404(id)
+
+    # 2. Garante que a ação só pode ser feita em um lançamento 'Aprovado'
+    if lancamento.status_aprovacao != 'Aprovado':
+        flash('Apenas lançamentos com status "Aprovado" podem ter a aprovação cancelada.', 'warning')
+        return redirect(url_for('financeiro_page'))
+
+    # 3. Pega a justificativa enviada pelo frontend
+    justificativa = request.form.get('justificativa')
+    if not justificativa or not justificativa.strip():
+        flash('Uma justificativa é obrigatória para cancelar a aprovação.', 'danger')
+        return redirect(url_for('financeiro_page'))
+    
+    try:
+        # Guarda informações para o log antes de apagar
+        aprovador_original = User.query.get(lancamento.aprovado_por_id) if lancamento.aprovado_por_id else None
+        nome_aprovador = aprovador_original.username if aprovador_original else 'N/A'
+
+        # 4. Reverte o status e limpa os dados da aprovação anterior
+        lancamento.status_aprovacao = 'Pendente'
+        lancamento.aprovado_por_id = None
+        lancamento.data_aprovacao = None
+        
+        # 5. Registra o log e notifica o usuário original
+        detalhes_log = f'Cancelou a aprovação do Lançamento #{lancamento.id} (aprovado por {nome_aprovador}). Motivo: {justificativa}'
+        registrar_log('CANCELAMENTO_APROVACAO', detalhes_log)
+        
+        msg_notificacao = f"Atenção: O lançamento #{lancamento.id} foi devolvido para 'Pendente' por {current_user.username} para correção. Motivo: {justificativa}"
+        criar_notificacao(id_usuario=lancamento.id_user, mensagem=msg_notificacao, link=url_for('lancamentos_page'))
+
+        db.session.commit()
+        flash('Aprovação cancelada com sucesso. O lançamento voltou ao estado "Pendente".', 'success')
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao cancelar a aprovação: {e}', 'danger')
+        
     return redirect(url_for('financeiro_page'))
 @app.context_processor
 def inject_notifications():
