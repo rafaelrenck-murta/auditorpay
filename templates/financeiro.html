@@ -303,133 +303,117 @@
     
     <div id="reprovar-modal" class="modal-overlay"> ... </div>
 
-    <script>
+   {% block scripts %}
+<script>
 document.addEventListener('DOMContentLoaded', function() {
-    // --- LÓGICA DAS ABAS (Mantida como estava) ---
-    const tabButtons = document.querySelectorAll('.tab-button');
-    const tabContents = document.querySelectorAll('.tab-content');
-    if (tabButtons.length > 0) {
-        tabButtons.forEach(button => {
-            button.addEventListener('click', function() {
-                tabButtons.forEach(btn => btn.classList.remove('active'));
-                tabContents.forEach(content => content.classList.remove('active'));
-                
-                const contentId = this.getAttribute('data-target');
-                this.classList.add('active');
-                document.querySelector(contentId).classList.add('active');
-            });
-        });
-    }
-
-    // --- LÓGICA DAS AÇÕES EM MASSA (CHECKBOXES - Mantida como estava) ---
-    const selectAllCheckbox = document.getElementById('select-all');
-    const rowCheckboxes = document.querySelectorAll('.row-checkbox');
-    const bulkActionButtons = document.querySelectorAll('.bulk-action-btn');
-
-    function toggleActionButtons() {
-        const anyChecked = Array.from(rowCheckboxes).some(cb => cb.checked);
-        bulkActionButtons.forEach(button => {
-            button.disabled = !anyChecked;
-        });
-    }
-
-    if (selectAllCheckbox) {
-        selectAllCheckbox.addEventListener('change', function() {
-            rowCheckboxes.forEach(checkbox => checkbox.checked = this.checked);
-            toggleActionButtons();
-        });
-        rowCheckboxes.forEach(checkbox => {
-            checkbox.addEventListener('change', () => {
-                if (!checkbox.checked) {
-                    selectAllCheckbox.checked = false;
-                }
-                toggleActionButtons();
-            });
-        });
-        toggleActionButtons(); // Estado inicial
-    }
-
-    // =======================================================================
-    // !! INÍCIO DA NOVA LÓGICA UNIFICADA PARA AÇÕES NA TABELA !!
-    // =======================================================================
-
-    // --- LÓGICA DO MODAL DE REPROVAÇÃO (A funcionalidade que faltava) ---
+    // --- Seletores principais ---
+    const tabelaBody = document.querySelector('table tbody');
     const reprovarModal = document.getElementById('reprovar-modal');
-    const reprovarForm = document.getElementById('reprovar-form'); // Assumindo que seu form tem este ID
-    const closeModalButton = document.querySelector('.close-reprovar-modal'); // Assumindo que o botão de fechar tem esta classe
+    const reprovarForm = document.getElementById('reprovar-form');
     
-    // Escutador de eventos principal para os botões da tabela
-    const tabela = document.querySelector('table');
-    if (tabela) {
-        tabela.addEventListener('click', function(event) {
-            
-            // Lógica para ABRIR o modal de reprovação
-            const reproveButton = event.target.closest('.btn-reprovar');
-            if (reproveButton) {
-                const lancamentoId = reproveButton.dataset.lancamentoId;
-                // Coloca o ID do lançamento em um campo oculto dentro do formulário do modal
-                reprovarForm.querySelector('input[name="lancamento_id"]').value = lancamentoId;
-                reprovarModal.style.display = 'block'; // Mostra o modal
-            }
-
-            // Lógica para o botão CANCELAR APROVAÇÃO (agora sem recarregar a página)
-            const cancelButton = event.target.closest('.btn-cancelar-aprovacao');
-            if (cancelButton) {
-                const justificativa = prompt("Por favor, digite a justificativa para cancelar esta aprovação:");
-                if (justificativa && justificativa.trim() !== '') {
-                    const lancamentoId = cancelButton.dataset.lancamentoId;
-                    const url = `/lancamento/cancelar_aprovacao/${lancamentoId}`;
-
-                    fetch(url, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json'},
-                        body: JSON.stringify({ justificativa: justificativa })
-                    })
-                    .then(response => response.json())
-                    .then(data => {
-                        if (data.success) {
-                            alert(data.message);
-                            window.location.reload(); // Recarrega para ver a mudança
-                        } else {
-                            alert('Erro: ' + data.message);
-                        }
-                    });
-                }
-            }
-        });
+    if (!tabelaBody || !reprovarModal || !reprovarForm) {
+        console.warn("Alguns elementos essenciais (tabela, modal) não foram encontrados. A interatividade pode estar limitada.");
+        return;
     }
 
-    // Lógica para FECHAR o modal
-    if (closeModalButton) {
-        closeModalButton.addEventListener('click', () => {
+    // --- LÓGICA PRINCIPAL DE CLIQUES NA TABELA (DELEGAÇÃO DE EVENTOS) ---
+    tabelaBody.addEventListener('click', function(event) {
+        const button = event.target.closest('button');
+        if (!button) return; // Se o clique não foi em um botão, ignora
+
+        event.preventDefault(); // Impede o comportamento padrão de todos os botões
+        const lancamentoId = button.dataset.lancamentoId;
+        
+        // --- Decide qual ação tomar com base na classe do botão ---
+        if (button.classList.contains('btn-aprovar')) {
+            if (confirm('Tem a certeza que deseja APROVAR este lançamento?')) {
+                fetchAction(`/lancamento/aprovar/${lancamentoId}`, { method: 'POST' });
+            }
+        }
+        else if (button.classList.contains('btn-marcar-pago')) {
+            if (confirm('Tem a certeza que deseja marcar este lançamento como PAGO?')) {
+                fetchAction(`/lancamento/marcar_pago/${lancamentoId}`, { method: 'POST' });
+            }
+        }
+        else if (button.classList.contains('btn-reverter')) {
+            if (confirm('Tem a certeza que deseja reverter este pagamento para "Aprovado"?')) {
+                fetchAction(`/lancamento/marcar_nao_pago/${lancamentoId}`, { method: 'POST' });
+            }
+        }
+        else if (button.classList.contains('btn-cancelar-aprovacao')) {
+            const justificativa = prompt("Por favor, digite a justificativa para cancelar esta aprovação:");
+            if (justificativa && justificativa.trim() !== '') {
+                fetchAction(`/lancamento/cancelar_aprovacao/${lancamentoId}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ justificativa: justificativa })
+                });
+            }
+        }
+        else if (button.classList.contains('btn-reprovar')) {
+            // Ação de reprovar: apenas abre o modal
+            reprovarForm.querySelector('input[name="lancamento_id"]').value = lancamentoId;
+            reprovarForm.querySelector('textarea[name="motivo"]').value = ''; // Limpa o campo
+            reprovarModal.style.display = 'flex';
+        }
+    });
+
+    // --- LÓGICA DO MODAL DE REPROVAÇÃO ---
+    // Envio do formulário do modal
+    reprovarForm.addEventListener('submit', function(event) {
+        event.preventDefault();
+        const lancamentoId = this.querySelector('input[name="lancamento_id"]').value;
+        const motivo = this.querySelector('textarea[name="motivo"]').value;
+
+        if (!motivo || motivo.trim() === '') {
+            alert('O motivo da reprovação é obrigatório.');
+            return;
+        }
+
+        fetchAction(`/lancamento/reprovar/${lancamentoId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ motivo: motivo })
+        });
+    });
+
+    // Fechar o modal
+    document.querySelectorAll('.close-modal-btn').forEach(button => {
+        button.addEventListener('click', () => {
             reprovarModal.style.display = 'none';
         });
-    }
-    
-    // Lógica para ENVIAR o formulário de reprovação do modal
-    if (reprovarForm) {
-        reprovarForm.addEventListener('submit', function(event) {
-            event.preventDefault(); // Impede o envio tradicional do formulário
-            const lancamentoId = this.querySelector('input[name="lancamento_id"]').value;
-            const motivo = this.querySelector('textarea[name="motivo"]').value;
-            const url = `/lancamento/reprovar/${lancamentoId}`;
+    });
+    reprovarModal.addEventListener('click', function(event) {
+        if (event.target === reprovarModal) { // Fecha se clicar no fundo escuro
+            reprovarModal.style.display = 'none';
+        }
+    });
 
-            fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json'},
-                body: JSON.stringify({ motivo: motivo })
+    // --- FUNÇÃO CENTRAL PARA EXECUTAR AÇÕES E TRATAR RESPOSTAS ---
+    function fetchAction(url, options) {
+        // Adiciona o CSRF Token a todas as requisições, se não houver
+        if (!options.headers) options.headers = {};
+        options.headers['X-CSRFToken'] = '{{ csrf_token() }}';
+
+        fetch(url, options)
+            .then(response => {
+                if (!response.ok) { // Trata erros HTTP como 400, 403, 500
+                    return response.json().then(err => Promise.reject(err));
+                }
+                return response.json();
             })
-            .then(response => response.json())
             .then(data => {
                 if (data.success) {
-                    reprovarModal.style.display = 'none'; // Esconde o modal
-                    alert(data.message);
-                    window.location.reload(); // Recarrega para ver a mudança
+                    alert(data.message || 'Ação realizada com sucesso!');
+                    window.location.reload(); // Recarrega a página para ver todas as atualizações
                 } else {
-                    alert('Erro: ' + data.message);
+                    alert('Erro: ' + (data.message || 'Ocorreu um problema desconhecido.'));
                 }
+            })
+            .catch(error => {
+                console.error('Erro na ação:', error);
+                alert('Erro: ' + (error.message || 'Ocorreu um erro de comunicação com o servidor.'));
             });
-        });
     }
 });
 </script>
