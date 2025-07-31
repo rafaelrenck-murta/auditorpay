@@ -301,29 +301,66 @@
         </div>
     </div>
     
-    <div id="reprovar-modal" class="modal-overlay"> ... </div>
+    <div id="reprovar-modal" class="modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 500px;">
+        <header class="modal-header">
+            <h4>Reprovar Lançamento</h4>
+            <button class="close-modal-btn" aria-label="Fechar">&times;</button>
+        </header>
+        <div class="modal-body">
+            <form id="reprovar-form" method="POST">
+                <input type="hidden" name="lancamento_id" value="">
+
+                <label for="motivo_reprovacao">Motivo da Reprovação</label>
+                <textarea id="motivo_reprovacao" name="motivo" rows="4" required placeholder="Por favor, detalhe o motivo para o usuário poder corrigir."></textarea>
+            </form>
+        </div>
+        <footer class="modal-footer">
+            <button type="button" class="btn-secondary close-modal-btn">Cancelar</button>
+            <button type="submit" form="reprovar-form" class="btn-danger">Confirmar Reprovação</button>
+        </footer>
+    </div>
+</div>
    {% endblock %}
    {% block scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     // --- Seletores principais ---
-    const tabelaBody = document.querySelector('table tbody');
+    const tabelaBody = document.querySelector('#detalhes table tbody');
     const reprovarModal = document.getElementById('reprovar-modal');
     const reprovarForm = document.getElementById('reprovar-form');
     
+    // Verificação de segurança aprimorada
     if (!tabelaBody || !reprovarModal || !reprovarForm) {
-        console.warn("Alguns elementos essenciais (tabela, modal) não foram encontrados. A interatividade pode estar limitada.");
+        console.warn("Alguns elementos essenciais (tabela de detalhes, modal ou formulário de reprovação) não foram encontrados. A interatividade pode estar limitada.");
         return;
     }
+
+    // --- LÓGICA DAS ABAS ---
+    const tabButtons = document.querySelectorAll('.tab-button');
+    const tabContents = document.querySelectorAll('.tab-content');
+
+    tabButtons.forEach(button => {
+        button.addEventListener('click', () => {
+            // Remove 'active' de todos os botões e conteúdos
+            tabButtons.forEach(btn => btn.classList.remove('active'));
+            tabContents.forEach(content => content.classList.remove('active'));
+
+            // Adiciona 'active' ao botão clicado e ao conteúdo correspondente
+            button.classList.add('active');
+            const targetId = button.dataset.target;
+            document.querySelector(targetId).classList.add('active');
+        });
+    });
 
     // --- LÓGICA PRINCIPAL DE CLIQUES NA TABELA (DELEGAÇÃO DE EVENTOS) ---
     tabelaBody.addEventListener('click', function(event) {
         const button = event.target.closest('button');
         if (!button) return; // Se o clique não foi em um botão, ignora
 
-        event.preventDefault(); // Impede o comportamento padrão de todos os botões
         const lancamentoId = button.dataset.lancamentoId;
-        
+        if (!lancamentoId) return;
+
         // --- Decide qual ação tomar com base na classe do botão ---
         if (button.classList.contains('btn-aprovar')) {
             if (confirm('Tem a certeza que deseja APROVAR este lançamento?')) {
@@ -353,13 +390,12 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (button.classList.contains('btn-reprovar')) {
             // Ação de reprovar: apenas abre o modal
             reprovarForm.querySelector('input[name="lancamento_id"]').value = lancamentoId;
-            reprovarForm.querySelector('textarea[name="motivo"]').value = ''; // Limpa o campo
             reprovarModal.style.display = 'flex';
+            reprovarForm.querySelector('textarea[name="motivo"]').focus();
         }
     });
 
     // --- LÓGICA DO MODAL DE REPROVAÇÃO ---
-    // Envio do formulário do modal
     reprovarForm.addEventListener('submit', function(event) {
         event.preventDefault();
         const lancamentoId = this.querySelector('input[name="lancamento_id"]').value;
@@ -378,21 +414,40 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     // Fechar o modal
-    document.querySelectorAll('.close-modal-btn').forEach(button => {
-        button.addEventListener('click', () => {
-            reprovarModal.style.display = 'none';
-        });
-    });
     reprovarModal.addEventListener('click', function(event) {
-        if (event.target === reprovarModal) { // Fecha se clicar no fundo escuro
+        if (event.target.classList.contains('modal-overlay') || event.target.closest('.close-modal-btn')) {
             reprovarModal.style.display = 'none';
         }
     });
 
+    // --- LÓGICA DAS AÇÕES EM MASSA ---
+    const selectAllCheckbox = document.getElementById('select-all');
+    const rowCheckboxes = document.querySelectorAll('.row-checkbox');
+    const bulkActionButtons = document.querySelectorAll('.bulk-action-btn');
+
+    function toggleBulkActions() {
+        const anyChecked = Array.from(rowCheckboxes).some(cb => cb.checked);
+        bulkActionButtons.forEach(btn => btn.disabled = !anyChecked);
+    }
+
+    if (selectAllCheckbox) {
+        selectAllCheckbox.addEventListener('change', function() {
+            rowCheckboxes.forEach(checkbox => {
+                checkbox.checked = this.checked;
+            });
+            toggleBulkActions();
+        });
+    }
+
+    rowCheckboxes.forEach(checkbox => {
+        checkbox.addEventListener('change', toggleBulkActions);
+    });
+
     // --- FUNÇÃO CENTRAL PARA EXECUTAR AÇÕES E TRATAR RESPOSTAS ---
-    function fetchAction(url, options) {
-        // Adiciona o CSRF Token a todas as requisições, se não houver
+    function fetchAction(url, options = {}) {
+        // Adiciona o cabeçalho para indicar que é uma requisição AJAX
         if (!options.headers) options.headers = {};
+        options.headers['X-Requested-With'] = 'XMLHttpRequest';
 
         fetch(url, options)
             .then(response => {
@@ -402,15 +457,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 return response.json();
             })
             .then(data => {
+                // A resposta JSON do nosso backend agora tem 'success' e 'message'
+                alert(data.message); // Exibe a mensagem de sucesso ou erro vinda do servidor
                 if (data.success) {
-                    alert(data.message || 'Ação realizada com sucesso!');
                     window.location.reload(); // Recarrega a página para ver todas as atualizações
-                } else {
-                    alert('Erro: ' + (data.message || 'Ocorreu um problema desconhecido.'));
                 }
             })
             .catch(error => {
                 console.error('Erro na ação:', error);
+                // Exibe a mensagem de erro vinda do servidor ou um texto padrão
                 alert('Erro: ' + (error.message || 'Ocorreu um erro de comunicação com o servidor.'));
             });
     }

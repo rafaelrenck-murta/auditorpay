@@ -1791,59 +1791,41 @@ def exportar_relatorio_pdf():
         return redirect(url_for('relatorios_page'))
 
 @app.route('/lancamento/marcar_pago/<int:id>', methods=['POST'])
-@login_required # É uma boa prática garantir que o usuário está logado aqui
+@login_required
 def marcar_pago(id):
-    # ================================================================
-    # !! INÍCIO DA ADIÇÃO: Verificação de Permissão !!
-    # ================================================================
-    # Usamos o método .pode() que já existe no seu modelo User.
-    # Esta linha verifica se o usuário logado NÃO PODE executar a ação.
     if not current_user.pode('marcar_como_pago'):
-        # Se não tiver a permissão, exibe uma mensagem de erro...
-        flash('Você não tem permissão para executar esta ação.', 'danger')
-        # ...e interrompe a função, redirecionando o usuário.
-        return redirect(url_for('financeiro_page'))
-    # ================================================================
-    # !! FIM DA ADIÇÃO !!
-    # ================================================================
+        return jsonify({'success': False, 'message': 'Você não tem permissão para executar esta ação.'}), 403
 
     lancamento = Lancamento.query.get_or_404(id)
-    
-    # Regra de negócio: só se pode marcar como 'Pago' o que já foi 'Aprovado'
-    if lancamento.status_aprovacao == 'Aprovado':
-        try:
-            lancamento.status_aprovacao = 'Pago'
-            # Aqui no futuro, você poderia adicionar a data de pagamento
-            # lancamento.data_pagamento = datetime.utcnow()
-            db.session.commit()
-            flash('Lançamento marcado como Pago com sucesso!', 'success')
-        except Exception as e:
-            db.session.rollback()
-            flash(f'Ocorreu um erro: {e}', 'danger')
-    else:
-        flash('Ação não permitida: Este lançamento não está no estado "Aprovado".', 'warning')
-        
-    return redirect(url_for('financeiro_page'))
+    if lancamento.status_aprovacao != 'Aprovado':
+        return jsonify({'success': False, 'message': 'Ação não permitida: Este lançamento não está no estado "Aprovado".'}), 400
+
+    try:
+        lancamento.status_aprovacao = 'Pago'
+        db.session.commit()
+        return jsonify({'success': True, 'message': 'Lançamento marcado como Pago com sucesso!'})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
 
 
 @app.route('/lancamento/marcar_nao_pago/<int:id>', methods=['POST'])
+@login_required
 def marcar_nao_pago(id):
+    if not current_user.pode('marcar_como_pago'): # A mesma permissão governa as duas ações
+        return jsonify({'success': False, 'message': 'Você não tem permissão para executar esta ação.'}), 403
+
     lancamento = Lancamento.query.get_or_404(id)
-
-    # Regra de negócio: só se pode reverter o que está 'Pago'
-    if lancamento.status_aprovacao == 'Pago':
-        try:
-            # Reverte o status para 'Aprovado'
-            lancamento.status_aprovacao = 'Aprovado'
-            db.session.commit()
-            flash('Status do lançamento revertido para "Aprovado".', 'success')
-        except Exception as e:
-            db.session.rollback()
-            flash(f'Ocorreu um erro: {e}', 'danger')
-    else:
-        flash('Ação não permitida: Este lançamento não está no estado "Pago".', 'warning')
-
-    return redirect(url_for('financeiro_page'))
+    if lancamento.status_aprovacao != 'Pago':
+        return jsonify({'success': False, 'message': 'Ação não permitida: Este lançamento não está "Pago".'}), 400
+        
+    try:
+        lancamento.status_aprovacao = 'Aprovado'
+        db.session.commit()
+        return jsonify({'success': True, 'message': 'Status do lançamento revertido para "Aprovado".'})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
 @app.route('/lancamento/manual', methods=['POST'])
 def criar_lancamento_manual():
     # 1. Pega todos os dados do formulário manual
@@ -2200,97 +2182,83 @@ def logout_page():
     flash('Você foi desconectado com sucesso.', 'info')
     return redirect(url_for('login_page'))
 @app.route('/lancamento/aprovar/<int:id>', methods=['POST'])
+@login_required
 def aprovar_lancamento(id):
+    if not current_user.pode('acessar_financeiro'):
+        return jsonify({'success': False, 'message': 'Você não tem permissão para executar esta ação.'}), 403
+
     lancamento = Lancamento.query.get_or_404(id)
     try:
         lancamento.status_aprovacao = 'Aprovado'
         lancamento.motivo_reprovacao = None
         lancamento.data_aprovacao = datetime.utcnow()
+        lancamento.aprovado_por_id = current_user.id
         
-        mensagem = f"Boas notícias! O seu lançamento de R$ {lancamento.valor_total_repasse:.2f} para '{lancamento.operadora.nome}' foi APROVADO."
-        url = url_for('financeiro_page', status='Aprovado', _external=True)
-        
-        # A correção está aqui: trocamos 'url_destino' por 'link'
-        criar_notificacao(lancamento.id_user, mensagem, link=url)
+        db.session.commit()
         
         detalhes_log = f'Aprovou o lançamento #{lancamento.id} para "{lancamento.user.username}".'
         registrar_log('APROVACAO_LANCAMENTO', detalhes_log)
-        db.session.commit()
-        flash('Lançamento aprovado com sucesso!', 'success')
+        
+        return jsonify({'success': True, 'message': 'Lançamento aprovado com sucesso!'})
     except Exception as e:
         db.session.rollback()
-        flash(f'Ocorreu um erro ao aprovar o lançamento: {e}', 'danger')
-    return redirect(url_for('financeiro_page'))
+        return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
 @app.route('/lancamento/reprovar/<int:id>', methods=['POST'])
+@login_required
 def reprovar_lancamento(id):
+    if not current_user.pode('acessar_financeiro'):
+        return jsonify({'success': False, 'message': 'Você não tem permissão para executar esta ação.'}), 403
+
     lancamento = Lancamento.query.get_or_404(id)
-    motivo = request.form.get('motivo')
-    if not motivo:
-        flash('O motivo da reprovação é obrigatório.', 'danger')
-        return redirect(url_for('financeiro_page'))
+    data = request.get_json()
+    motivo = data.get('motivo')
+    
+    if not motivo or not motivo.strip():
+        return jsonify({'success': False, 'message': 'O motivo da reprovação é obrigatório.'}), 400
+        
     try:
         lancamento.status_aprovacao = 'Reprovado'
         lancamento.motivo_reprovacao = motivo
         lancamento.data_aprovacao = datetime.utcnow()
-
-        mensagem = f"Atenção: O seu lançamento de R$ {lancamento.valor_total_repasse:.2f} para '{lancamento.operadora.nome}' foi REPROVADO. Motivo: {motivo}"
-        url = url_for('lancamentos_page', _external=True)
-        
-        # A correção está aqui também: trocamos 'url_destino' por 'link'
-        criar_notificacao(lancamento.id_user, mensagem, link=url)
+        lancamento.aprovado_por_id = current_user.id
         
         db.session.commit()
-        flash('Lançamento reprovado com sucesso.', 'success')
+
+        detalhes_log = f'Reprovou o lançamento #{lancamento.id} para "{lancamento.user.username}". Motivo: {motivo}'
+        registrar_log('REPROVACAO_LANCAMENTO', detalhes_log)
+        
+        return jsonify({'success': True, 'message': 'Lançamento reprovado com sucesso!'})
     except Exception as e:
         db.session.rollback()
-        flash(f'Ocorreu um erro ao reprovar o lançamento: {e}', 'danger')
-    return redirect(url_for('financeiro_page'))
+        return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
 @app.route('/lancamento/cancelar_aprovacao/<int:id>', methods=['POST'])
 @login_required
 def cancelar_aprovacao(id):
-    # 1. Checa se o usuário tem a permissão que acabamos de criar
     if not current_user.pode('cancelar_aprovacao'):
-        flash('Você não tem permissão para executar esta ação.', 'danger')
-        return redirect(url_for('financeiro_page'))
+        return jsonify({'success': False, 'message': 'Você não tem permissão para executar esta ação.'}), 403
 
     lancamento = Lancamento.query.get_or_404(id)
-
-    # 2. Garante que a ação só pode ser feita em um lançamento 'Aprovado'
     if lancamento.status_aprovacao != 'Aprovado':
-        flash('Apenas lançamentos com status "Aprovado" podem ter a aprovação cancelada.', 'warning')
-        return redirect(url_for('financeiro_page'))
+        return jsonify({'success': False, 'message': 'Apenas lançamentos "Aprovados" podem ser cancelados.'}), 400
 
-    # 3. Pega a justificativa enviada pelo frontend
     justificativa = request.get_json().get('justificativa')
     if not justificativa or not justificativa.strip():
-        flash('Uma justificativa é obrigatória para cancelar a aprovação.', 'danger')
-        return redirect(url_for('financeiro_page'))
+        return jsonify({'success': False, 'message': 'Uma justificativa é obrigatória.'}), 400
     
     try:
-        # Guarda informações para o log antes de apagar
-        aprovador_original = User.query.get(lancamento.aprovado_por_id) if lancamento.aprovado_por_id else None
-        nome_aprovador = aprovador_original.username if aprovador_original else 'N/A'
-
-        # 4. Reverte o status e limpa os dados da aprovação anterior
         lancamento.status_aprovacao = 'Pendente'
         lancamento.aprovado_por_id = None
         lancamento.data_aprovacao = None
         
-        # 5. Registra o log e notifica o usuário original
-        detalhes_log = f'Cancelou a aprovação do Lançamento #{lancamento.id} (aprovado por {nome_aprovador}). Motivo: {justificativa}'
+        db.session.commit()
+
+        detalhes_log = f'Cancelou a aprovação do Lançamento #{lancamento.id}. Motivo: {justificativa}'
         registrar_log('CANCELAMENTO_APROVACAO', detalhes_log)
         
-        msg_notificacao = f"Atenção: O lançamento #{lancamento.id} foi devolvido para 'Pendente' por {current_user.username} para correção. Motivo: {justificativa}"
-        criar_notificacao(id_usuario=lancamento.id_user, mensagem=msg_notificacao, link=url_for('lancamentos_page'))
-
-        db.session.commit()
-        flash('Aprovação cancelada com sucesso. O lançamento voltou ao estado "Pendente".', 'success')
-
+        return jsonify({'success': True, 'message': 'Aprovação cancelada. O lançamento voltou para "Pendente".'})
     except Exception as e:
         db.session.rollback()
-        flash(f'Ocorreu um erro ao cancelar a aprovação: {e}', 'danger')
-        
-    return redirect(url_for('financeiro_page'))
+        return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
 @app.context_processor
 def inject_notifications():
     """
