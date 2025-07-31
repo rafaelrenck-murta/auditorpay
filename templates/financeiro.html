@@ -346,24 +346,36 @@
   {% block scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    console.log("✅ 1. Script iniciado e DOM carregado.");
-
+    // --- Token CSRF para segurança ---
     const csrfToken = "{{ csrf_token() }}";
-    console.log("✅ 2. Token CSRF capturado.");
 
+    // --- Seletores dos Elementos ---
     const tabelaBody = document.querySelector('#detalhes table tbody');
     const reprovarModal = document.getElementById('reprovar-modal');
     const reprovarForm = document.getElementById('reprovar-form');
     const confirmationModal = document.getElementById('confirmation-modal');
     const confirmationForm = document.getElementById('confirmation-form');
     
+    // Verificação de segurança
     if (!tabelaBody || !reprovarModal || !confirmationModal) {
-        console.error("❌ ERRO CRÍTICO: Um ou mais elementos essenciais não foram encontrados.");
+        console.error("ERRO: Um ou mais elementos essenciais (tabela, modais) não foram encontrados.");
         return;
     }
-    console.log("✅ 3. Elementos essenciais encontrados.");
 
-    // FUNÇÕES DE AJUDA PARA OS MODAIS
+    // --- LÓGICA DAS ABAS ---
+    const tabButtons = document.querySelectorAll('.tab-button');
+    const tabContents = document.querySelectorAll('.tab-content');
+    tabButtons.forEach(button => {
+        button.addEventListener('click', () => {
+            tabButtons.forEach(btn => btn.classList.remove('active'));
+            tabContents.forEach(content => content.classList.remove('active'));
+            button.classList.add('active');
+            const targetId = button.dataset.target;
+            document.querySelector(targetId).classList.add('active');
+        });
+    });
+
+    // --- FUNÇÕES DE AJUDA PARA OS MODAIS ---
     function showConfirmationModal(config) {
         const titleEl = confirmationModal.querySelector('#confirmation-modal-title');
         const messageEl = confirmationModal.querySelector('#confirmation-modal-message');
@@ -401,7 +413,7 @@ document.addEventListener('DOMContentLoaded', function() {
         };
     }
 
-    // FUNÇÃO CENTRAL DE FETCH
+    // --- FUNÇÃO CENTRAL DE FETCH ---
     function fetchAction(url, options = {}) {
         if (!options.headers) options.headers = {};
         options.headers['X-CSRFToken'] = csrfToken;
@@ -416,85 +428,69 @@ document.addEventListener('DOMContentLoaded', function() {
             })
             .catch(error => {
                 console.error('Erro na ação:', error);
-                alert('Ocorreu um erro de comunicação. Verifique a consola para mais detalhes.');
+                alert('Ocorreu um erro de comunicação.');
             });
     }
 
-    // --- OUVINTE DE EVENTOS PRINCIPAL (VERSÃO CORRIGIDA) ---
-    console.log("👂 4. Adicionando 'ouvinte' de cliques à tabela...");
-tabelaBody.addEventListener('click', function(event) {
-    console.log("▶️ 5. Clique detetado dentro da área da tabela!");
-    const button = event.target.closest('button');
-
-    if (!button) { return; }
-    
-    const lancamentoId = button.dataset.lancamentoId;
-    if (!lancamentoId) { return; }
-    
-    console.log("✅ 7. Botão de ação encontrado! ID do lançamento:", lancamentoId);
-
-    // ▼▼▼ A NOVA PISTA ESTÁ AQUI ▼▼▼
-    console.log("🔍 7.1. Classes do botão encontrado:", button.className);
-    // ▲▲▲ FIM DA NOVA PISTA ▲▲▲
-
-    // A partir daqui, o código decide qual botão foi clicado
-    if (button.classList.contains('btn-aprovar')) {
-        console.log("▶️ 8. Ação: APROVAR");
-        showConfirmationModal({
-            title: 'Aprovar Lançamento',
-            message: 'Tem a certeza que deseja APROVAR este lançamento?',
-            confirmButtonClass: 'btn-success',
-            confirmButtonText: 'Sim, Aprovar',
-            onConfirm: () => fetchAction(`/lancamento/aprovar/${lancamentoId}`, { method: 'POST' })
-        });
-    } 
-    else if (button.classList.contains('btn-reprovar')) {
-        console.log("▶️ 8. Ação: REPROVAR");
-        reprovarForm.querySelector('input[name="lancamento_id"]').value = lancamentoId;
-        reprovarForm.querySelector('textarea[name="motivo"]').value = '';
-        reprovarModal.style.display = 'flex';
-        reprovarForm.querySelector('textarea[name="motivo"]').focus();
-    }
-    else if (button.classList.contains('btn-marcar-pago')) {
-        console.log("▶️ 8. Ação: MARCAR PAGO");
-        showConfirmationModal({
-            title: 'Marcar como Pago',
-            message: 'Tem a certeza que deseja marcar este lançamento como PAGO?',
-            confirmButtonClass: 'btn-primary',
-            confirmButtonText: 'Sim, Marcar Pago',
-            onConfirm: () => fetchAction(`/lancamento/marcar_pago/${lancamentoId}`, { method: 'POST' })
-        });
-    }
-    else if (button.classList.contains('btn-reverter')) {
-        console.log("▶️ 8. Ação: REVERTER");
-        showConfirmationModal({
-            title: 'Reverter Pagamento',
-            message: 'Tem a certeza que deseja reverter este pagamento para "Aprovado"?',
-            confirmButtonClass: 'btn-warning',
-            confirmButtonText: 'Sim, Reverter',
-            onConfirm: () => fetchAction(`/lancamento/marcar_nao_pago/${lancamentoId}`, { method: 'POST' })
-        });
-    }
-    else if (button.classList.contains('btn-cancelar-aprovacao')) {
-        console.log("▶️ 8. Ação: CANCELAR APROVAÇÃO");
-        showConfirmationModal({
-            title: 'Cancelar Aprovação',
-            message: 'Esta ação devolverá o lançamento ao estado "Pendente".',
-            requiresInput: true,
-            inputLabel: 'Por favor, digite a justificativa para o cancelamento:',
-            confirmButtonClass: 'btn-danger',
-            confirmButtonText: 'Confirmar Cancelamento',
-            onConfirm: (justificativa) => {
-                fetchAction(`/lancamento/cancelar_aprovacao/${lancamentoId}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ justificativa: justificativa })
-                });
-            }
-        });
-    }
-});
-console.log("✅ 4. 'Ouvinte' de cliques adicionado com sucesso.");
+    // --- OUVINTE DE EVENTOS PRINCIPAL ---
+    tabelaBody.addEventListener('click', function(event) {
+        const button = event.target.closest('button');
+        if (!button) return;
+        
+        const lancamentoId = button.dataset.lancamentoId;
+        if (!lancamentoId) return;
+        
+        if (button.classList.contains('btn-aprovar')) {
+            showConfirmationModal({
+                title: 'Aprovar Lançamento',
+                message: 'Tem a certeza que deseja APROVAR este lançamento?',
+                confirmButtonClass: 'btn-success',
+                confirmButtonText: 'Sim, Aprovar',
+                onConfirm: () => fetchAction(`/lancamento/aprovar/${lancamentoId}`, { method: 'POST' })
+            });
+        } 
+        else if (button.classList.contains('btn-reprovar')) {
+            reprovarForm.querySelector('input[name="lancamento_id"]').value = lancamentoId;
+            reprovarForm.querySelector('textarea[name="motivo"]').value = '';
+            reprovarModal.style.display = 'flex';
+            reprovarForm.querySelector('textarea[name="motivo"]').focus();
+        }
+        else if (button.classList.contains('btn-marcar-pago')) {
+            showConfirmationModal({
+                title: 'Marcar como Pago',
+                message: 'Tem a certeza que deseja marcar este lançamento como PAGO?',
+                confirmButtonClass: 'btn-primary',
+                confirmButtonText: 'Sim, Marcar Pago',
+                onConfirm: () => fetchAction(`/lancamento/marcar_pago/${lancamentoId}`, { method: 'POST' })
+            });
+        }
+        else if (button.classList.contains('btn-reverter')) {
+            showConfirmationModal({
+                title: 'Reverter Pagamento',
+                message: 'Tem a certeza que deseja reverter este pagamento para "Aprovado"?',
+                confirmButtonClass: 'btn-warning',
+                confirmButtonText: 'Sim, Reverter',
+                onConfirm: () => fetchAction(`/lancamento/marcar_nao_pago/${lancamentoId}`, { method: 'POST' })
+            });
+        }
+        else if (button.classList.contains('btn-cancelar-aprovacao')) {
+            showConfirmationModal({
+                title: 'Cancelar Aprovação',
+                message: 'Esta ação devolverá o lançamento ao estado "Pendente".',
+                requiresInput: true,
+                inputLabel: 'Por favor, digite a justificativa para o cancelamento:',
+                confirmButtonClass: 'btn-danger',
+                confirmButtonText: 'Confirmar Cancelamento',
+                onConfirm: (justificativa) => {
+                    fetchAction(`/lancamento/cancelar_aprovacao/${lancamentoId}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ justificativa: justificativa })
+                    });
+                }
+            });
+        }
+    });
 
     // --- LÓGICA DOS FORMS E AÇÕES EM MASSA ---
     reprovarForm.addEventListener('submit', function(event) {
