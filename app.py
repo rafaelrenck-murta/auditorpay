@@ -23,6 +23,7 @@ import numpy as np
 from dotenv import load_dotenv
 from flask import current_app
 import pathlib
+from flask_wtf.csrf import CSRFProtect
 load_dotenv()
 # LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
 LISTA_UFS = [
@@ -37,6 +38,7 @@ LISTA_UFS = [
 
 # --- 1. CONFIGURAÇÃO DA APLICAÇÃO (AGORA SEGURA) ---
 app = Flask(__name__)
+csrf = CSRFProtect(app)
 
 # Lê os segredos a partir das variáveis de ambiente (do ficheiro .env)
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY')
