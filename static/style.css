@@ -358,7 +358,6 @@ a.secondary:hover, a.outline:hover {
 
 /* 5. Estilos do Modal */
 .modal-overlay {
-    display: none;
     position: fixed;
     z-index: 1000;
     left: 0;

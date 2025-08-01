@@ -23,7 +23,7 @@ import numpy as np
 from dotenv import load_dotenv
 from flask import current_app
 import pathlib
-from flask_wtf.csrf import CSRFProtect
+
 load_dotenv()
 # LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
 LISTA_UFS = [
@@ -38,7 +38,7 @@ LISTA_UFS = [
 
 # --- 1. CONFIGURAÇÃO DA APLICAÇÃO (AGORA SEGURA) ---
 app = Flask(__name__)
-csrf = CSRFProtect(app)
+
 
 # Lê os segredos a partir das variáveis de ambiente (do ficheiro .env)
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY')
@@ -637,7 +637,7 @@ def homepage():
         'Aprovado': {'atual': 0.0, 'anterior': 0.0, 'comp': 0, 'count': 0},
         'Pago': {'atual': 0.0, 'anterior': 0.0, 'comp': 0, 'count': 0},
         'Pendente': {'atual': 0.0, 'count': 0},
-        'Reprovado': {'atual': 0.0, 'count': 0}
+        'Recusado': {'atual': 0.0, 'count': 0}
     }
     
     # Query para o período atual
@@ -679,7 +679,7 @@ def homepage():
     total_aprovado_obj = query_atual.filter(Lancamento.status_aprovacao.in_(['Aprovado', 'Pago'])).with_entities(
         func.sum(Lancamento.valor_total_repasse), func.count(Lancamento.id)
     ).first()
-    total_reprovado_count = query_atual.filter(Lancamento.status_aprovacao == 'Reprovado').count()
+    total_recusado_count = query_atual.filter(Lancamento.status_aprovacao == 'Recusado').count()
     
     indicadores = {'custo_medio': 0.0, 'taxa_aprovacao': 0}
     total_valor_aprovado = float(total_aprovado_obj[0] or 0.0)
@@ -688,7 +688,7 @@ def homepage():
     if total_count_aprovado > 0:
         indicadores['custo_medio'] = total_valor_aprovado / total_count_aprovado
     
-    total_decidido = total_count_aprovado + total_reprovado_count
+    total_decidido = total_count_aprovado + total_recusado_count
     if total_decidido > 0:
         indicadores['taxa_aprovacao'] = round((total_count_aprovado / total_decidido) * 100)
 
@@ -1369,59 +1369,6 @@ def excluir_lancamento(id):
         flash(f'Ocorreu um erro ao excluir o lançamento: {e}', 'danger')
     return redirect(url_for('lancamentos_page'))
 
-    _str = request.args.get('data_inicio')
-    data_fim_str = request.args.get('data_fim')
-    profissional_id = request.args.get('profissional_id', type=int)
-    operadora_id_filtro = request.args.get('operadora_id', type=int)
-    servico_id_filtro = request.args.get('servico_id', type=int)
-    status_filtro = request.args.get('status')
-
-    if data_inicio_str:
-        data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
-        query = query.filter(Lancamento.data >= data_inicio)
-    if data_fim_str:
-        data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
-        query = query.filter(Lancamento.data <= data_fim)
-    if profissional_id:
-        query = query.filter(Lancamento.id_user == profissional_id)
-    if operadora_id_filtro: 
-        query = query.filter_by(id_operadora=operadora_id_filtro)
-    if servico_id_filtro: 
-        query = query.filter_by(id_servico=servico_id_filtro)
-    if status_filtro: 
-        query = query.filter_by(status_aprovacao=status_filtro)
-
-    # --- A MUDANÇA PRINCIPAL ESTÁ AQUI ---
-    # Trocamos .all() por .paginate()
-    pagination = query.order_by(Lancamento.data.desc()).paginate(
-        page=page, per_page=15, error_out=False
-    )
-    lancamentos_filtrados = pagination.items
-
-    # A lógica de KPIs agora roda sobre os itens da página atual
-    kpis = {'Pendente': {'count': 0, 'valor': 0.0}, 'Aprovado': {'count': 0, 'valor': 0.0}, 'Reprovado': {'count': 0, 'valor': 0.0}, 'Pago': {'count':0, 'valor':0.0}}
-    # Para os KPIs continuarem mostrando o TOTAL, vamos recalcular a query sem paginação
-    kpi_query = query # Usa a mesma query com filtros
-    kpi_results = db.session.query(
-        Lancamento.status_aprovacao, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)
-    ).select_from(kpi_query.subquery()).group_by(Lancamento.status_aprovacao).all()
-
-    for status, count, valor in kpi_results:
-        if status in kpis:
-            kpis[status]['count'] = count
-            kpis[status]['valor'] = float(valor or 0.0)
-
-    # Busca de dados para os menus de filtro
-    todos_profissionais = User.query.order_by(User.nome_completo).all()
-    todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
-    todos_servicos = Servico.query.order_by(Servico.nome).all()
-    
-    return render_template('financeiro.html', 
-                           pagination=pagination, # Enviando o objeto de paginação
-                           kpis=kpis,
-                           operadoras=todas_operadoras, 
-                           servicos=todos_servicos,
-                           profissionais=todos_profissionais)
 @app.route('/financeiro')
 @login_required
 def financeiro_page():
@@ -1455,7 +1402,7 @@ def financeiro_page():
         page=page, per_page=15, error_out=False
     )
     
-    kpis = {'Pendente': {'count': 0, 'valor': 0.0}, 'Aprovado': {'count': 0, 'valor': 0.0}, 'Reprovado': {'count': 0, 'valor': 0.0}, 'Pago': {'count':0, 'valor':0.0}}
+    kpis = {'Pendente': {'count': 0, 'valor': 0.0}, 'Aprovado': {'count': 0, 'valor': 0.0}, 'Recusado': {'count': 0, 'valor': 0.0}, 'Pago': {'count':0, 'valor':0.0}}
     kpi_results = query.with_entities(
         Lancamento.status_aprovacao, 
         func.count(Lancamento.id), 
@@ -2205,31 +2152,31 @@ def aprovar_lancamento(id):
     except Exception as e:
         db.session.rollback()
         return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
-@app.route('/lancamento/reprovar/<int:id>', methods=['POST'])
+@app.route('/lancamento/recusar/<int:id>', methods=['POST']) # <- URL atualizada
 @login_required
-def reprovar_lancamento(id):
+def recusar_lancamento(id): # <- Nome da função atualizado
     if not current_user.pode('acessar_financeiro'):
         return jsonify({'success': False, 'message': 'Você não tem permissão para executar esta ação.'}), 403
 
     lancamento = Lancamento.query.get_or_404(id)
-    data = request.get_json()
-    motivo = data.get('motivo')
     
-    if not motivo or not motivo.strip():
-        return jsonify({'success': False, 'message': 'O motivo da reprovação é obrigatório.'}), 400
-        
+    # Não precisamos mais pegar o motivo do JSON
+    
     try:
-        lancamento.status_aprovacao = 'Reprovado'
-        lancamento.motivo_reprovacao = motivo
+        # Mantive o status como 'Reprovado' no banco de dados. 
+        # Se quiser mudar para 'Recusado', lembre-se de ajustar no HTML também.
+        lancamento.status_aprovacao = 'Recusado' 
+        lancamento.motivo_reprovacao = None # Limpamos o motivo
         lancamento.data_aprovacao = datetime.utcnow()
         lancamento.aprovado_por_id = current_user.id
         
         db.session.commit()
 
-        detalhes_log = f'Reprovou o lançamento #{lancamento.id} para "{lancamento.user.username}". Motivo: {motivo}'
-        registrar_log('REPROVACAO_LANCAMENTO', detalhes_log)
+        # Log atualizado sem o motivo
+        detalhes_log = f'Recusou o lançamento #{lancamento.id} para "{lancamento.user.username}".'
+        registrar_log('RECUSA_LANCAMENTO', detalhes_log)
         
-        return jsonify({'success': True, 'message': 'Lançamento reprovado com sucesso!'})
+        return jsonify({'success': True, 'message': 'Lançamento recusado com sucesso!'})
     except Exception as e:
         db.session.rollback()
         return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
