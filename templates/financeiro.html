@@ -2,7 +2,7 @@
 
 {% block page_title %}
     Painel Financeiro
-   <style>
+    <style>
     .modal-overlay {
         position: fixed;
         top: 0;
@@ -100,19 +100,19 @@
     </header>
 
     <div class="stats-grid">
-    <article class="stat-card is-pending" **style="--i: 0;"**>
+    <article class="stat-card is-pending" style="--i: 0;">
         <h5>Pendente de Aprovação</h5>
         <h2>R$ {{ "%.2f"|format(kpis.Pendente.valor)|replace('.', ',') }}</h2>
         <p class="text-secondary">{{ kpis.Pendente.count }} Lançamento(s)</p>
         <i data-lucide="clock" class="card-icon"></i>
     </article>
-    <article class="stat-card is-approved" **style="--i: 1;"**>
+    <article class="stat-card is-approved" style="--i: 1;">
         <h5>Aprovado</h5>
         <h2>R$ {{ "%.2f"|format(kpis.Aprovado.valor)|replace('.', ',') }}</h2>
         <p class="text-secondary">{{ kpis.Aprovado.count }} Lançamento(s)</p>
         <i data-lucide="check-check" class="card-icon"></i>
     </article>
-    <article class="stat-card is-rejected" **style="--i: 2;"**>
+    <article class="stat-card is-rejected" style="--i: 2;">
         <h5>Recusado</h5>
         <h2>R$ {{ "%.2f"|format(kpis.Recusado.valor)|replace('.', ',') }}</h2>
         <p class="text-secondary">{{ kpis.Recusado.count }} Lançamento(s)</p>
@@ -308,17 +308,96 @@
         </form>
     </div>
 </div>
-   {% endblock %}
+    {% endblock %}
+
 {% block scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    // --- 1. Função global de requisição fetch (permanece a mesma) ---
+    /**
+     * =========================================================================
+     * SEÇÃO 1: LÓGICA DAS ABAS (TABS)
+     * =========================================================================
+     * Controla a troca de visualização entre "Histórico" e "Resumo".
+     */
+    const tabButtons = document.querySelectorAll('.tab-button');
+    const tabContents = document.querySelectorAll('.tab-content');
+
+    tabButtons.forEach(button => {
+        button.addEventListener('click', () => {
+            // Remove a classe 'active' de todos os botões e conteúdos
+            tabButtons.forEach(btn => btn.classList.remove('active'));
+            tabContents.forEach(content => content.classList.remove('active'));
+
+            // Adiciona a classe 'active' ao botão clicado e ao seu conteúdo correspondente
+            button.classList.add('active');
+            const targetContent = document.querySelector(button.dataset.target);
+            if (targetContent) {
+                targetContent.classList.add('active');
+            }
+        });
+    });
+
+    /**
+     * =========================================================================
+     * SEÇÃO 2: LÓGICA DE AÇÕES EM MASSA (BULK ACTIONS)
+     * =========================================================================
+     * Controla a seleção de checkboxes e a ativação dos botões de ação em massa.
+     */
+    const selectAllCheckbox = document.getElementById('select-all');
+    const rowCheckboxes = document.querySelectorAll('.row-checkbox');
+    const bulkActionButtons = document.querySelectorAll('.bulk-action-btn');
+
+    // Função para atualizar o estado (ativado/desativado) dos botões de ação em massa
+    function updateBulkActionsState() {
+        const checkedCount = document.querySelectorAll('.row-checkbox:checked').length;
+        bulkActionButtons.forEach(btn => {
+            btn.disabled = (checkedCount === 0);
+        });
+    }
+
+    // Evento para o checkbox "Selecionar Todos"
+    if (selectAllCheckbox) {
+        selectAllCheckbox.addEventListener('change', function() {
+            rowCheckboxes.forEach(checkbox => {
+                checkbox.checked = this.checked;
+            });
+            updateBulkActionsState();
+        });
+    }
+
+    // Evento para cada checkbox de linha individual
+    rowCheckboxes.forEach(checkbox => {
+        checkbox.addEventListener('change', () => {
+            // Se um checkbox for desmarcado, o "Selecionar Todos" também deve ser desmarcado
+            if (!checkbox.checked) {
+                selectAllCheckbox.checked = false;
+            } else {
+                // Verifica se todos os checkboxes estão marcados para marcar o "Selecionar Todos"
+                const allChecked = Array.from(rowCheckboxes).every(c => c.checked);
+                if (allChecked) {
+                    selectAllCheckbox.checked = true;
+                }
+            }
+            updateBulkActionsState();
+        });
+    });
+
+    // Garante que os botões comecem desativados ao carregar a página
+    updateBulkActionsState();
+
+
+    /**
+     * =========================================================================
+     * SEÇÃO 3: LÓGICA DE AÇÕES INDIVIDUAIS E MODAIS
+     * =========================================================================
+     * Controla os cliques nos botões de ação de cada linha (Aprovar, Recusar, etc.)
+     * e o comportamento de fechar modais.
+     */
+    
+    // Função global para fazer requisições fetch para o backend
     window.fetchAction = function(url, options = {}) {
         options.method = options.method || 'POST';
-        options.headers = {
-            'Content-Type': 'application/json',
-            ...(options.headers || {})
-        };
+        options.headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
 
         fetch(url, options)
             .then(response => response.json().catch(() => response.text()).then(data => {
@@ -330,7 +409,6 @@ document.addEventListener('DOMContentLoaded', function () {
             }))
             .then(data => {
                 if (data.success) {
-                    // Usando alert por enquanto, mas pode ser trocado por um sistema de notificação melhor
                     alert(data.message || 'Ação realizada com sucesso!');
                     location.reload();
                 } else {
@@ -339,65 +417,52 @@ document.addEventListener('DOMContentLoaded', function () {
             })
             .catch(error => {
                 console.error('Erro no fetch:', error);
-                alert(error.message || 'Erro inesperado.');
+                alert(error.message || 'Ocorreu um erro inesperado.');
             });
     };
 
-    // --- 2. Lógica de clique centralizada (ATUALIZADA) ---
+    // Listener de cliques centralizado para os botões de ação
     document.addEventListener('click', function (event) {
         const btn = event.target.closest('button[data-lancamento-id]');
-        if (!btn) return;
-
-        const id = btn.dataset.lancamentoId;
-
-        // --- Ação: RECUSAR (NOVO) ---
-        if (btn.classList.contains('btn-recusar')) {
-            if (confirm('Deseja realmente recusar este lançamento? A ação não poderá ser desfeita.')) {
-                // Chama a nova rota no backend, sem enviar 'motivo'
-                fetchAction(`/lancamento/recusar/${id}`);
+        if (btn) {
+            const id = btn.dataset.lancamentoId;
+            // Ações individuais (Recusar, Aprovar, etc.)
+            if (btn.classList.contains('btn-recusar')) {
+                if (confirm('Deseja realmente recusar este lançamento?')) {
+                    fetchAction(`/lancamento/recusar/${id}`);
+                }
+            } else if (btn.classList.contains('btn-aprovar')) {
+                if (confirm('Deseja aprovar este lançamento?')) {
+                    fetchAction(`/lancamento/aprovar/${id}`);
+                }
+            } else if (btn.classList.contains('btn-marcar-pago')) {
+                if (confirm('Deseja marcar como pago?')) {
+                    fetchAction(`/lancamento/marcar_pago/${id}`);
+                }
+            } else if (btn.classList.contains('btn-reverter')) {
+                if (confirm('Deseja reverter o pagamento?')) {
+                    fetchAction(`/lancamento/marcar_nao_pago/${id}`);
+                }
+            } else if (btn.classList.contains('btn-cancelar-aprovacao')) {
+                const justificativa = prompt('Digite a justificativa para o cancelamento:');
+                if (justificativa && justificativa.trim() !== '') {
+                    fetchAction(`/lancamento/cancelar_aprovacao/${id}`, {
+                        body: JSON.stringify({ justificativa: justificativa })
+                    });
+                }
             }
         }
-
-        // --- Ação: APROVAR ---
-        else if (btn.classList.contains('btn-aprovar')) {
-            if (confirm('Deseja aprovar este lançamento?')) {
-                fetchAction(`/lancamento/aprovar/${id}`);
-            }
-        }
-
-        // --- Outras ações (permanecem as mesmas) ---
-        else if (btn.classList.contains('btn-marcar-pago')) {
-            if (confirm('Deseja marcar como pago?')) {
-                fetchAction(`/lancamento/marcar_pago/${id}`);
-            }
-        }
-        else if (btn.classList.contains('btn-reverter')) {
-            if (confirm('Deseja reverter o pagamento?')) {
-                fetchAction(`/lancamento/marcar_nao_pago/${id}`);
-            }
-        }
-        else if (btn.classList.contains('btn-cancelar-aprovacao')) {
-            const justificativa = prompt('Digite a justificativa para o cancelamento:');
-            if (justificativa && justificativa.trim() !== '') {
-                fetchAction(`/lancamento/cancelar_aprovacao/${id}`, {
-                    body: JSON.stringify({ justificativa: justificativa })
-                });
-            }
-        }
-    });
-
-    // --- 3. Lógica para fechar modais (permanece, pode ser útil para outros modais) ---
-    document.addEventListener('click', function (event) {
+        
+        // Listener para fechar modais
         const closeBtn = event.target.closest('.close-modal-btn');
         const isOverlayClick = event.target.classList.contains('modal-overlay');
         if (closeBtn || isOverlayClick) {
             const modal = event.target.closest('.modal-overlay');
-            if (modal) modal.classList.remove('is-visible');
+            if (modal) {
+                modal.classList.remove('is-visible');
+            }
         }
     });
-
-    // --- 4. REMOVIDO o formulário de reprovação ---
-    // O código que estava aqui para 'reprovar-form' foi completamente removido.
 });
 </script>
 {% endblock %}
