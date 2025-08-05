@@ -23,6 +23,9 @@ import numpy as np
 from dotenv import load_dotenv
 from flask import current_app
 import pathlib
+import uuid
+from datetime import timedelta
+from flask import Response 
 
 load_dotenv()
 # LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
@@ -134,14 +137,21 @@ class Papel(db.Model):
         
         # Dicionário que define quais permissões cada papel tem
         papeis_permissoes = {
-            'Adm de Contrato': ['lancar_repasse'],
-            'Auditor': ['lancar_repasse', 'acessar_relatorios'],
-            'Faturista': ['lancar_repasse', 'acessar_relatorios'],
-            'Supervisor': ['lancar_repasse', 'acessar_financeiro', 'acessar_relatorios'],
-            'Gerente': ['lancar_repasse', 'acessar_financeiro', 'acessar_relatorios', 'cancelar_aprovacao'], # <-- ADICIONE AQUI
-            'Financeiro': ['acessar_financeiro', 'marcar_como_pago', 'acessar_roi'],
-            'Administrador': ['acessar_tudo', 'ver_auditoria', 'cancelar_aprovacao'] # <-- E AQUI
-        }
+    # Auditor agora PODE VER, mas NÃO PODE LANÇAR
+    'Auditor': ['ver_lancamentos', 'acessar_relatorios'],
+
+    # Adm de Contrato e Faturista PODEM VER e LANÇAR
+    'Adm de Contrato': ['ver_lancamentos', 'lancar_repasse'],
+    'Faturista': ['ver_lancamentos', 'acessar_relatorios'],
+
+    # Os outros papéis que já podiam lançar, agora também têm a permissão de ver
+    'Supervisor': ['ver_lancamentos', 'lancar_repasse', 'acessar_financeiro', 'acessar_relatorios'],
+    'Gerente': ['ver_lancamentos', 'lancar_repasse', 'acessar_financeiro', 'acessar_relatorios', 'cancelar_aprovacao'],
+    
+    # Financeiro e Administrador não precisam explicitamente se tiverem acesso total, mas é boa prática adicionar
+    'Financeiro': ['acessar_financeiro', 'marcar_como_pago', 'acessar_roi'],
+    'Administrador': ['acessar_tudo', 'ver_auditoria', 'cancelar_aprovacao']
+}
 
         # Garante que todos os papéis existam e associa suas permissões
         for nome_papel, lista_permissoes_nomes in papeis_permissoes.items():
@@ -218,14 +228,35 @@ class User(db.Model, UserMixin):
         return check_password_hash(self.password_hash, password)
 
     def pode(self, nome_permissao):
+        print(f"\n--- INICIANDO VERIFICAÇÃO PARA PERMISSÃO: '{nome_permissao}' ---")
+        print(f"--- PARA UTILIZADOR: {self.username} ---")
+
+        # Caminho 1: Papel com 'acessar_tudo'
         if self.papel and self.papel.permissoes.filter_by(nome='acessar_tudo').first():
+            print("-> RESULTADO: True (Via Caminho 1: O Papel '{self.papel.nome}' tem 'acessar_tudo')")
+            print("---------------------------------------------------\n")
             return True
+        
+        # Caminho 2: Permissão extra de 'acessar_tudo'
         if self.permissoes_extras and self.permissoes_extras.filter_by(nome='acessar_tudo').first():
+            print("-> RESULTADO: True (Via Caminho 2: O Utilizador tem a permissão extra 'acessar_tudo')")
+            print("---------------------------------------------------\n")
             return True
+
+        # Caminho 3: Permissão normal via Papel
         if self.papel and self.papel.permissoes.filter_by(nome=nome_permissao).first():
+            print(f"-> RESULTADO: True (Via Caminho 3: O Papel '{self.papel.nome}' tem a permissão '{nome_permissao}')")
+            print("---------------------------------------------------\n")
             return True
+
+        # Caminho 4: Permissão normal via extra do utilizador
         if self.permissoes_extras and self.permissoes_extras.filter_by(nome=nome_permissao).first():
+            print(f"-> RESULTADO: True (Via Caminho 4: O Utilizador tem a permissão extra '{nome_permissao}')")
+            print("---------------------------------------------------\n")
             return True
+
+        print(f"-> RESULTADO: False (Nenhum caminho retornou True para '{nome_permissao}')")
+        print("---------------------------------------------------\n")
         return False
         
     @property
@@ -273,6 +304,8 @@ class Lancamento(db.Model):
     id_operadora = db.Column(db.Integer, db.ForeignKey('operadora.id'), nullable=False)
     id_servico = db.Column(db.Integer, db.ForeignKey('servico.id'), nullable=False)
     status_aprovacao = db.Column(db.String(50), default='Pendente', nullable=False)
+    status_auditor = db.Column(db.String(50), nullable=False, default='Pendente de Ação')
+    motivo_discordancia = db.Column(db.Text, nullable=True)
     aprovado_por_id = db.Column(db.Integer, db.ForeignKey('user.id'))
     data_aprovacao = db.Column(db.DateTime)
     motivo_reprovacao = db.Column(db.Text, nullable=True)
@@ -336,6 +369,17 @@ class LogAtividade(db.Model):
 
     def __repr__(self):
         return f'<Log {self.id_usuario} - {self.acao}>'
+class RelatorioToken(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    token = db.Column(db.String(100), unique=True, nullable=False, default=lambda: str(uuid.uuid4()))
+    id_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    data_inicio = db.Column(db.Date, nullable=False)
+    data_fim = db.Column(db.Date, nullable=False)
+    data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
+    data_expiracao = db.Column(db.DateTime, nullable=False, default=lambda: datetime.utcnow() + timedelta(days=30))
+    acessado_em = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship('User', backref='relatorio_tokens')
 class Notificacao(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     id_usuario = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
@@ -1096,6 +1140,9 @@ def salvar_contrato():
 @app.route('/lancamentos')
 @login_required
 def lancamentos_page():
+    if not current_user.pode('ver_lancamentos'):
+        flash("Você não tem permissão para acessar esta página.", "danger")
+        return redirect(url_for('homepage'))
     # --- LÓGICA DE PAGINAÇÃO ---
     # Pega o número da página da URL, o padrão é a página 1.
     page = request.args.get('page', 1, type=int)
@@ -1107,6 +1154,9 @@ def lancamentos_page():
     operadora_id = request.args.get('operadora_id', type=int)
 
     query = Lancamento.query
+    # Se o utilizador NÃO PODE aceder ao financeiro geral, ele só vê o que é dele.
+    if not current_user.pode('acessar_financeiro'):
+        query = query.filter(Lancamento.id_user == current_user.id)
     if data_inicio_str:
         data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
         query = query.filter(Lancamento.data >= data_inicio)
@@ -1372,10 +1422,16 @@ def excluir_lancamento(id):
 @app.route('/financeiro')
 @login_required
 def financeiro_page():
-    # --- LÓGICA DE FILTROS E PAGINAÇÃO (EXISTENTE) ---
+    # --- LÓGICA DE FILTROS E PAGINAÇÃO ---
     page = request.args.get('page', 1, type=int)
     query = Lancamento.query
-    
+
+    # --- 1. FILTRO DE SEGURANÇA PRINCIPAL (NOVO) ---
+    # Se o utilizador NÃO PODE aceder ao financeiro geral, ele só vê o que é dele.
+    if not current_user.pode('acessar_financeiro'):
+        query = query.filter(Lancamento.id_user == current_user.id)
+
+    # --- CONTINUA COM OS OUTROS FILTROS ---
     data_inicio_str = request.args.get('data_inicio')
     data_fim_str = request.args.get('data_fim')
     profissional_id = request.args.get('profissional_id', type=int)
@@ -1402,6 +1458,7 @@ def financeiro_page():
         page=page, per_page=15, error_out=False
     )
     
+    # --- CÁLCULO DE KPIS E RESUMO ---
     kpis = {'Pendente': {'count': 0, 'valor': 0.0}, 'Aprovado': {'count': 0, 'valor': 0.0}, 'Recusado': {'count': 0, 'valor': 0.0}, 'Pago': {'count':0, 'valor':0.0}}
     kpi_results = query.with_entities(
         Lancamento.status_aprovacao, 
@@ -1414,8 +1471,6 @@ def financeiro_page():
             kpis[status]['count'] = count
             kpis[status]['valor'] = float(valor or 0.0)
 
-    # --- INÍCIO DA NOVA LÓGICA: RESUMO DE PAGAMENTOS ---
-    # 1. Cria uma query base para o resumo, buscando apenas lançamentos "Aprovados"
     resumo_query = db.session.query(
         User.nome_completo,
         func.sum(Lancamento.valor_total_repasse).label('total_a_pagar'),
@@ -1424,35 +1479,38 @@ def financeiro_page():
         Lancamento.status_aprovacao == 'Aprovado'
     )
 
-    # 2. Aplica os mesmos filtros da página (exceto o de status, que é fixo "Aprovado")
-    if data_inicio_str:
-        resumo_query = resumo_query.filter(Lancamento.data >= data_inicio)
-    if data_fim_str:
-        resumo_query = resumo_query.filter(Lancamento.data <= data_fim)
-    if profissional_id:
-        resumo_query = resumo_query.filter(Lancamento.id_user == profissional_id)
-    if operadora_id_filtro:
-        resumo_query = resumo_query.filter(Lancamento.id_operadora == operadora_id_filtro)
-    if servico_id_filtro:
-        resumo_query = resumo_query.filter(Lancamento.id_servico == servico_id_filtro)
+    # --- 2. FILTRO DE SEGURANÇA PARA O RESUMO (NOVO) ---
+    if not current_user.pode('acessar_financeiro'):
+        resumo_query = resumo_query.filter(User.id == current_user.id)
 
-    # 3. Agrupa os resultados por profissional
+    # (Aplica os outros filtros ao resumo...)
+    if data_inicio_str: resumo_query = resumo_query.filter(Lancamento.data >= data_inicio)
+    if data_fim_str: resumo_query = resumo_query.filter(Lancamento.data <= data_fim)
+    if profissional_id: resumo_query = resumo_query.filter(Lancamento.id_user == profissional_id)
+    if operadora_id_filtro: resumo_query = resumo_query.filter(Lancamento.id_operadora == operadora_id_filtro)
+    if servico_id_filtro: resumo_query = resumo_query.filter(Lancamento.id_servico == servico_id_filtro)
+
     resumo_pagamentos = resumo_query.group_by(User.id, User.nome_completo).order_by(
         User.nome_completo
     ).all()
-    # --- FIM DA NOVA LÓGICA ---
+    
+    # --- 3. BLOCO COM O RECUO CORRIGIDO (MOVIDO PARA DENTRO DA FUNÇÃO) ---
+    if current_user.pode('acessar_financeiro'):
+        todos_profissionais = User.query.order_by(User.nome_completo).all()
+    else:
+        todos_profissionais = [current_user]
 
-    todos_profissionais = User.query.order_by(User.nome_completo).all()
     todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
     todos_servicos = Servico.query.order_by(Servico.nome).all()
     
     return render_template('financeiro.html', 
                            pagination=pagination,
                            kpis=kpis,
-                           resumo_pagamentos=resumo_pagamentos, # <-- Enviando os novos dados para a página
+                           resumo_pagamentos=resumo_pagamentos,
                            operadoras=todas_operadoras, 
                            servicos=todos_servicos,
                            profissionais=todos_profissionais)
+
 @app.route('/relatorios')
 @login_required
 def relatorios_page():
@@ -1473,6 +1531,14 @@ def relatorios_page():
     busca_realizada = any(f for f in filtros.values() if f is not None and f != 'detalhado')
     query = Lancamento.query.join(User, Lancamento.id_user == User.id).join(Operadora).join(Servico)
 
+    # --- Bloco de segurança com a indentação corrigida ---
+    if not current_user.pode('acessar_financeiro'):
+        # Força o filtro para ser apenas os dados do próprio utilizador.
+        query = query.filter(Lancamento.id_user == current_user.id)
+        # Invalida a tentativa de usar o filtro de profissional para ver outros
+        if 'profissional_id' in filtros:
+            filtros['profissional_id'] = current_user.id
+
     # Lógica de Filtros
     if filtros['ref_inicio_mes'] and filtros['ref_inicio_ano']:
         data_inicio = datetime(year=filtros['ref_inicio_ano'], month=filtros['ref_inicio_mes'], day=1).date()
@@ -1489,11 +1555,10 @@ def relatorios_page():
 
     headers = []
     resultados = []
-    kpis = {}  # Inicializa o dicionário de KPIs
+    kpis = {}
+    pagination = None
 
     if busca_realizada:
-        # --- CÁLCULO DOS KPIS (REINTEGRADO) ---
-        # Calcula os totais com base na query já filtrada
         kpi_data = query.with_entities(
             func.sum(Lancamento.valor_total_repasse),
             func.sum(Lancamento.quantidade),
@@ -1505,62 +1570,35 @@ def relatorios_page():
             'total_quantidade': kpi_data[1] or 0,
             'total_registros': kpi_data[2] or 0
         }
-        # --- FIM DO CÁLCULO DOS KPIS ---
 
-        # Lógica de Agrupamento Dinâmico (sem alteração)
         group_by = filtros['group_by']
         if group_by == 'profissional':
             headers = ['Profissional', 'Qtd. Lançamentos', 'Valor Total']
-            resultados = query.with_entities(
-                User.nome_completo,
-                func.count(Lancamento.id),
-                func.sum(Lancamento.valor_total_repasse)
-            ).group_by(User.nome_completo).order_by(User.nome_completo).all()
-        
+            resultados = query.with_entities(User.nome_completo, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)).group_by(User.nome_completo).order_by(User.nome_completo).all()
         elif group_by == 'operadora':
             headers = ['Operadora', 'Qtd. Lançamentos', 'Valor Total']
-            resultados = query.with_entities(
-                Operadora.nome,
-                func.count(Lancamento.id),
-                func.sum(Lancamento.valor_total_repasse)
-            ).group_by(Operadora.nome).order_by(Operadora.nome).all()
-
+            resultados = query.with_entities(Operadora.nome, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)).group_by(Operadora.nome).order_by(Operadora.nome).all()
         elif group_by == 'servico':
             headers = ['Serviço', 'Qtd. Lançamentos', 'Valor Total']
-            resultados = query.with_entities(
-                Servico.nome,
-                func.count(Lancamento.id),
-                func.sum(Lancamento.valor_total_repasse)
-            ).group_by(Servico.nome).order_by(Servico.nome).all()
-
+            resultados = query.with_entities(Servico.nome, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)).group_by(Servico.nome).order_by(Servico.nome).all()
         elif group_by == 'mes':
             headers = ['Mês/Ano', 'Qtd. Lançamentos', 'Valor Total']
-            # CORREÇÃO: Trocamos strftime por date_format para compatibilidade com MySQL
-            resultados = query.with_entities(
-                func.date_format(Lancamento.data, '%Y-%m'),
-                func.count(Lancamento.id),
-                func.sum(Lancamento.valor_total_repasse)
-            ).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
-
-    else: # 'detalhado'
-        headers = ['Data', 'Profissional', 'Operadora', 'Serviço', 'Qtd', 'Valor Total', 'Status']
-        
-        # 1. Adicionamos a lógica de paginação, igual à sua outra página
-        page = request.args.get('page', 1, type=int)
-        
-        # 2. Trocamos o .all() por .paginate(). Vamos mostrar 50 por página, você pode mudar.
-        pagination = query.order_by(Lancamento.data.desc()).paginate(
-            page=page, per_page=50, error_out=False
-        )
-        
-        # 3. Como o 'resultados' agora é para os grupos, e o 'pagination' para o detalhado,
-        #    vamos garantir que só um deles seja usado de cada vez.
-        resultados = [] # Esvaziamos a lista de resultados para não confundir o template
+            resultados = query.with_entities(func.date_format(Lancamento.data, '%Y-%m'), func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
+        else: # 'detalhado'
+            headers = ['Data', 'Profissional', 'Operadora', 'Serviço', 'Qtd', 'Valor Total', 'Status']
+            page = request.args.get('page', 1, type=int)
+            pagination = query.order_by(Lancamento.data.desc()).paginate(page=page, per_page=50, error_out=False)
+            resultados = []
 
     # Dados para os dropdowns dos filtros
     ano_atual = datetime.now().year
     lista_de_anos = range(ano_atual - 5, ano_atual + 2)
-    profissionais = User.query.order_by(User.nome_completo).all()
+    
+    if current_user.pode('acessar_financeiro'):
+        profissionais = User.query.order_by(User.nome_completo).all()
+    else:
+        profissionais = [current_user]
+        
     operadoras = Operadora.query.order_by(Operadora.nome).all()
     servicos = Servico.query.order_by(Servico.nome).all()
 
@@ -1570,16 +1608,15 @@ def relatorios_page():
                            servicos=servicos,
                            anos=lista_de_anos,
                            resultados=resultados,
-                           pagination=pagination if filtros.get('group_by') == 'detalhado' else None, # AQUI ESTÁ A MUDANÇA
+                           pagination=pagination,
                            headers=headers,
-                           kpis=kpis,  # <-- VARIÁVEL ADICIONADA DE VOLTA
+                           kpis=kpis,
                            busca_realizada=busca_realizada,
                            ufs=LISTA_UFS)
 @app.route('/relatorios/exportar_excel')
 @login_required
 def exportar_relatorio_excel():
     # --- PASSO 1: RECOLHER TODOS OS FILTROS E PARÂMETROS DA URL ---
-    # Esta lógica é uma cópia exata da função relatorios_page
     filtros = {
         'ref_inicio_mes': request.args.get('ref_inicio_mes', type=int),
         'ref_inicio_ano': request.args.get('ref_inicio_ano', type=int),
@@ -1595,6 +1632,14 @@ def exportar_relatorio_excel():
 
     query = Lancamento.query.join(User, Lancamento.id_user == User.id).join(Operadora).join(Servico)
 
+    # --- Bloco de segurança com a indentação corrigida ---
+    if not current_user.pode('acessar_financeiro'):
+        query = query.filter(Lancamento.id_user == current_user.id)
+        # Sobrescreve qualquer tentativa de filtrar outro profissional
+        if 'profissional_id' in filtros:
+            filtros['profissional_id'] = current_user.id
+
+    # O resto da lógica de filtros continua, usando a `query` já pré-filtrada
     if filtros['ref_inicio_mes'] and filtros['ref_inicio_ano']:
         data_inicio = datetime(year=filtros['ref_inicio_ano'], month=filtros['ref_inicio_mes'], day=1).date()
         query = query.filter(Lancamento.data >= data_inicio)
@@ -1639,7 +1684,6 @@ def exportar_relatorio_excel():
 
     elif group_by == 'mes':
         headers = ['Mês/Ano', 'Qtd. Lançamentos', 'Valor Total']
-        # CORREÇÃO: Trocamos strftime por date_format para compatibilidade com MySQL
         resultados = query.with_entities(
             func.date_format(Lancamento.data, '%Y-%m'),
             func.count(Lancamento.id),
@@ -1661,20 +1705,15 @@ def exportar_relatorio_excel():
     # --- PASSO 3: GERAR O FICHEIRO EXCEL EM MEMÓRIA ---
     df = pd.DataFrame(resultados, columns=headers)
     
-    # Formata a coluna de data se for a visão detalhada, para ficar mais legível no Excel
     if group_by == 'detalhado' and 'Data' in df.columns:
         df['Data'] = pd.to_datetime(df['Data']).dt.strftime('%d/%m/%Y')
 
-    # Cria um buffer de bytes em memória para o ficheiro Excel
     output = io.BytesIO()
-    # Usa um ExcelWriter para poder desativar a escrita do índice do pandas, que é desnecessário
     with pd.ExcelWriter(output, engine='openpyxl') as writer:
         df.to_excel(writer, index=False, sheet_name='Relatorio')
     
-    # Volta para o início do buffer para que o Flask o possa ler
     output.seek(0)
     
-    # Cria um nome de ficheiro dinâmico
     nome_ficheiro = f"relatorio_{filtros['group_by']}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
 
     # --- PASSO 4: ENVIAR O FICHEIRO PARA DOWNLOAD ---
@@ -2080,13 +2119,14 @@ def auditoria_page():
     return render_template('auditoria.html', logs=logs)
 @app.route('/login', methods=['GET', 'POST'])
 def login_page():
+    # Bloco para utilizadores que já estão logados e tentam aceder à página de login
     if current_user.is_authenticated:
-        # Se já está logado, decide para onde ir com base na permissão
         if current_user.pode('acessar_dashboard'):
             return redirect(url_for('homepage'))
         else:
             return redirect(url_for('lancamentos_page'))
     
+    # Bloco que lida com a submissão do formulário para uma nova tentativa de login
     if request.method == 'POST':
         identifier = request.form.get('username')
         password = request.form.get('password')
@@ -2099,27 +2139,29 @@ def login_page():
             db.session.commit()
             
             next_page = request.args.get('next')
-            # Se o utilizador estava a tentar aceder a uma página específica, vá para lá.
+            # Se o utilizador estava a tentar aceder a uma página específica, ele é redirecionado para lá.
             if next_page:
                 return redirect(next_page)
             
-            # --- INÍCIO DA NOVA LÓGICA DE REDIRECIONAMENTO INTELIGENTE ---
-            # Se não, decida para onde ir com base na permissão principal do utilizador.
+            # --- LÓGICA DE REDIRECIONAMENTO INTELIGENTE (COM INDENTAÇÃO CORRETA) ---
+            # Se não, decide para onde ir com base na permissão principal do utilizador.
             if user.pode('acessar_dashboard'):
                 # Se pode ver a dashboard, essa é a página inicial.
                 return redirect(url_for('homepage'))
             elif user.pode('lancar_repasse'):
                 # Se não pode ver a dashboard, mas pode lançar repasse, vá diretamente para lá.
                 return redirect(url_for('lancamentos_page'))
+            elif user.pode('ver_lancamentos'):
+                # Se não tem as permissões acima, mas pode ver lançamentos (nosso Auditor/Faturista),
+                # mandamos para a página de lançamentos.
+                return redirect(url_for('lancamentos_page'))
             else:
                 # Como um fallback, se não tiver nenhuma permissão principal, vá para a homepage.
                 return redirect(url_for('homepage'))
-            # --- FIM DA NOVA LÓGICA ---
         else:
             flash('Utilizador ou palavra-passe inválidos. Por favor, tente novamente.', 'danger')
 
     return render_template('login.html')
-
 @app.route('/logout')
 @login_required
 def logout_page():
@@ -2511,29 +2553,48 @@ def extrato_profissional_pdf():
         data_inicio_str = request.args.get('data_inicio')
         data_fim_str = request.args.get('data_fim')
 
+        # --- Bloco de segurança (sem alterações) ---
+        if not current_user.pode('acessar_financeiro'):
+            # Se o utilizador não é admin, ele só pode gerar o próprio extrato.
+            # Qualquer tentativa de passar um ID diferente na URL é bloqueada.
+            if profissional_id != current_user.id:
+                flash("Acesso não permitido.", "danger")
+                abort(403) # Proibido
+        
         if not profissional_id:
             flash("É necessário selecionar um profissional para gerar o extrato.", "warning")
             return redirect(url_for('relatorios_page'))
 
         profissional = User.query.get_or_404(profissional_id)
-        query = Lancamento.query.filter_by(id_user=profissional_id, status_aprovacao='Pago')
+
+        # ========== INÍCIO DA CORREÇÃO ==========
+        # 1. A consulta agora usa .filter() e .in_() para incluir ambos os status.
+        query = Lancamento.query.filter(
+            Lancamento.id_user == profissional_id,
+            Lancamento.status_aprovacao.in_(['Pago', 'Pendente'])
+        )
 
         if data_inicio_str:
             data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
-            query = query.filter(Lancamento.data_aprovacao >= data_inicio)
+            # 2. Alterado para filtrar pela data do lançamento (Lancamento.data),
+            #    pois 'Pendente' não tem data de aprovação.
+            query = query.filter(Lancamento.data >= data_inicio)
         if data_fim_str:
             data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
-            query = query.filter(Lancamento.data_aprovacao <= data_fim)
+            # 3. O mesmo ajuste aqui.
+            query = query.filter(Lancamento.data <= data_fim)
 
-        lancamentos_pagos = query.order_by(Lancamento.data_aprovacao.asc()).all()
+        # 4. Alterado para ordenar pela data do lançamento para consistência.
+        lancamentos_extrato = query.order_by(Lancamento.data.asc()).all()
 
-        total_pago = sum(l.valor_total_repasse for l in lancamentos_pagos)
+        total_extrato = sum(l.valor_total_repasse for l in lancamentos_extrato)
+        # ========== FIM DA CORREÇÃO ==========
 
-        # A lógica da logo foi removida daqui, pois agora será tratada diretamente no HTML.
         html_para_pdf = render_template('extrato_profissional_pdf.html',
                                       profissional=profissional,
-                                      lancamentos=lancamentos_pagos,
-                                      total_pago=total_pago,
+                                      # Enviando os dados atualizados para o template
+                                      lancamentos=lancamentos_extrato,
+                                      total_pago=total_extrato,
                                       data_inicio=data_inicio_str or "Início",
                                       data_fim=data_fim_str or "Fim",
                                       data_hoje=datetime.now().strftime('%d/%m/%Y'))
@@ -2549,43 +2610,47 @@ def extrato_profissional_pdf():
 @login_required
 def extratos_lote_zip():
     try:
-        # 1. Aplica os mesmos filtros da página de relatórios para encontrar os lançamentos relevantes
-        query = Lancamento.query.filter(Lancamento.status_aprovacao == 'Pago') # Apenas extratos de lançamentos pagos
+        # Adicionada a importação aqui para garantir que a classe HTML esteja disponível.
+        from weasyprint import HTML
+        
+        query = Lancamento.query
+
+        if not current_user.pode('acessar_financeiro'):
+            query = query.filter(Lancamento.id_user == current_user.id)
 
         profissional_id = request.args.get('profissional_id', type=int)
         data_inicio_str = request.args.get('data_inicio')
         data_fim_str = request.args.get('data_fim')
+        status_filtro = request.args.get('status')
 
         if profissional_id:
             query = query.filter(Lancamento.id_user == profissional_id)
         if data_inicio_str:
             data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
-            query = query.filter(Lancamento.data_aprovacao >= data_inicio)
+            query = query.filter(Lancamento.data >= data_inicio)
         if data_fim_str:
             data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
-            query = query.filter(Lancamento.data_aprovacao <= data_fim)
+            query = query.filter(Lancamento.data <= data_fim)
+        if status_filtro:
+            query = query.filter(Lancamento.status_aprovacao == status_filtro)
 
         lancamentos_filtrados = query.all()
 
         if not lancamentos_filtrados:
-            flash("Nenhum lançamento pago encontrado para os filtros selecionados.", "warning")
+            flash("Nenhum lançamento encontrado para os filtros selecionados.", "warning")
             return redirect(url_for('relatorios_page'))
 
-        # 2. Agrupa os lançamentos por profissional
         lancamentos_por_profissional = {}
         for l in lancamentos_filtrados:
             if l.user not in lancamentos_por_profissional:
                 lancamentos_por_profissional[l.user] = []
             lancamentos_por_profissional[l.user].append(l)
 
-        # 3. Prepara um ficheiro ZIP em memória
         memoria_zip = BytesIO()
         with zipfile.ZipFile(memoria_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
-            # 4. Gera um PDF para cada profissional e adiciona ao ZIP
             for profissional, lancamentos in lancamentos_por_profissional.items():
                 total_pago = sum(l.valor_total_repasse for l in lancamentos)
                 
-                # Renderiza o mesmo template do extrato individual
                 html_para_pdf = render_template('extrato_profissional_pdf.html',
                                               profissional=profissional,
                                               lancamentos=lancamentos,
@@ -2596,11 +2661,9 @@ def extratos_lote_zip():
                 
                 pdf_bytes = HTML(string=html_para_pdf).write_pdf()
                 
-                # Adiciona o PDF ao ficheiro ZIP
                 nome_ficheiro = f"Extrato_{profissional.nome_completo.replace(' ', '_')}.pdf"
                 zf.writestr(nome_ficheiro, pdf_bytes)
 
-        # 5. Prepara o ficheiro ZIP para ser descarregado
         memoria_zip.seek(0)
         return send_file(
             memoria_zip,
@@ -2638,8 +2701,7 @@ def inject_now():
 @login_required
 def api_relatorios():
     try:
-        # --- PASSO 1: RECOLHER TODOS OS FILTROS (LÓGICA IDÊNTICA) ---
-        # (Seu código de filtros continua o mesmo)
+        # PASSO 1: RECOLHER TODOS OS FILTROS
         filtros = {
             'ref_inicio_mes': request.args.get('ref_inicio_mes', type=int),
             'ref_inicio_ano': request.args.get('ref_inicio_ano', type=int),
@@ -2653,7 +2715,16 @@ def api_relatorios():
             'group_by': request.args.get('group_by', 'detalhado')
         }
         query = Lancamento.query.join(User, Lancamento.id_user == User.id).join(Operadora).join(Servico)
-        # ... (todo o seu código de 'if filtros[...]' continua igual aqui) ...
+
+        # --- Bloco de segurança com a indentação corrigida ---
+        if not current_user.pode('acessar_financeiro'):
+            # Força o filtro para ser apenas os dados do próprio utilizador.
+            query = query.filter(Lancamento.id_user == current_user.id)
+            # Também remove a possibilidade de ele usar o filtro de profissional para ver outros
+            if 'profissional_id' in filtros:
+                filtros['profissional_id'] = current_user.id
+
+        # Aplica os filtros na query
         if filtros['ref_inicio_mes'] and filtros['ref_inicio_ano']:
             data_inicio = datetime(year=filtros['ref_inicio_ano'], month=filtros['ref_inicio_mes'], day=1).date()
             query = query.filter(Lancamento.data >= data_inicio)
@@ -2667,13 +2738,14 @@ def api_relatorios():
         if filtros['status']: query = query.filter(Lancamento.status_aprovacao == filtros['status'])
         if filtros['uf']: query = query.filter(Lancamento.uf == filtros['uf'])
 
-        # --- PASSO 2: EXECUTAR A LÓGICA DE AGRUPAMENTO OU PAGINAÇÃO ---
+        # PASSO 2: EXECUTAR A LÓGICA DE AGRUPAMENTO OU PAGINAÇÃO
         group_by = filtros['group_by']
-        pagination_info = None # Inicia como nulo
+        pagination_info = None
+        lista_de_resultados = []
 
-        # Relatórios AGRUPADOS (são rápidos, não precisam de paginação)
         if group_by != 'detalhado':
-            # ... (seu código de 'if group_by == profissional', 'operadora', etc., continua igual aqui) ...
+            headers = []
+            resultados_query = []
             if group_by == 'profissional':
                 headers = ['profissional', 'qtd_lancamentos', 'valor_total']
                 resultados_query = query.with_entities(User.nome_completo, func.sum(Lancamento.quantidade), func.sum(Lancamento.valor_total_repasse)).group_by(User.nome_completo).order_by(User.nome_completo).all()
@@ -2686,19 +2758,16 @@ def api_relatorios():
             elif group_by == 'mes':
                 headers = ['mes_ano', 'qtd_lancamentos', 'valor_total']
                 resultados_query = query.with_entities(func.date_format(Lancamento.data, '%Y-%m'), func.sum(Lancamento.quantidade), func.sum(Lancamento.valor_total_repasse)).group_by(func.date_format(Lancamento.data, '%Y-%m')).order_by(func.date_format(Lancamento.data, '%Y-%m')).all()
+            
             lista_de_resultados = [dict(zip(headers, row)) for row in resultados_query]
-
-        # Relatório DETALHADO (aqui aplicamos a paginação)
         else:
             page = request.args.get('page', 1, type=int)
-            per_page = 50 # 50 itens por página, você pode ajustar
+            per_page = 50
             
             pagination = query.order_by(Lancamento.data.desc()).paginate(
                 page=page, per_page=per_page, error_out=False
             )
             
-            # Formata os dados da página atual para JSON
-            lista_de_resultados = []
             for lancamento in pagination.items:
                 lista_de_resultados.append({
                     "data": lancamento.data.isoformat(),
@@ -2710,7 +2779,6 @@ def api_relatorios():
                     "status": lancamento.status_aprovacao
                 })
 
-            # Guarda as informações da paginação para enviar ao frontend
             pagination_info = {
                 'page': pagination.page,
                 'per_page': pagination.per_page,
@@ -2722,16 +2790,62 @@ def api_relatorios():
                 'prev_num': pagination.prev_num
             }
 
-        # --- PASSO 3: RETORNAR A RESPOSTA EM JSON (agora com dados de paginação) ---
+        # PASSO 3: RETORNAR A RESPOSTA EM JSON
         return jsonify({
             'success': True,
             'filtros_aplicados': {k: v for k, v in filtros.items() if v is not None},
             'resultados': lista_de_resultados,
-            'pagination_info': pagination_info # <-- NOVA INFORMAÇÃO!
+            'pagination_info': pagination_info
         })
 
     except Exception as e:
         print(f"Erro na API de relatórios: {e}")
         return jsonify({'success': False, 'message': 'Ocorreu um erro interno.'}), 500
+@app.route('/lancamento/concordar/<int:id>', methods=['POST'])
+@login_required
+def concordar_lancamento(id):
+    lancamento = Lancamento.query.get_or_404(id)
+
+    # Verificação de segurança: o lançamento pertence ao utilizador logado?
+    if lancamento.id_user != current_user.id:
+        return jsonify({'success': False, 'message': 'Ação não permitida.'}), 403
+
+    # Regra de negócio: só pode concordar se estiver pendente
+    if lancamento.status_auditor != 'Pendente de Ação':
+        return jsonify({'success': False, 'message': 'Este lançamento já teve uma ação registada.'}), 400
+
+    try:
+        lancamento.status_auditor = 'Concordado'
+        db.session.commit()
+        return jsonify({'success': True, 'message': 'Lançamento marcado como "Concordado".'})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
+
+
+@app.route('/lancamento/discordar/<int:id>', methods=['POST'])
+@login_required
+def discordar_lancamento(id):
+    lancamento = Lancamento.query.get_or_404(id)
+    motivo = request.get_json().get('motivo')
+
+    if not motivo or not motivo.strip():
+        return jsonify({'success': False, 'message': 'Um motivo é obrigatório para discordar.'}), 400
+
+    if lancamento.id_user != current_user.id:
+        return jsonify({'success': False, 'message': 'Ação não permitida.'}), 403
+
+    if lancamento.status_auditor != 'Pendente de Ação':
+        return jsonify({'success': False, 'message': 'Este lançamento já teve uma ação registada.'}), 400
+
+    try:
+        lancamento.status_auditor = 'Discordado'
+        lancamento.motivo_discordancia = motivo
+        db.session.commit()
+        return jsonify({'success': True, 'message': 'Lançamento marcado como "Discordado".'})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'Ocorreu um erro: {e}'}), 500
+
 if __name__ == '__main__':
     app.run(debug=True)

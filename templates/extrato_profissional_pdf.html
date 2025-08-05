@@ -48,7 +48,7 @@
     <table>
         <thead>
             <tr>
-                <th style="width: 15%;">Data Pag.</th>
+                <th style="width: 15%;">Referência</th>
                 <th>Operadora</th>
                 <th>Serviço</th>
                 <th class="text-right">Qtd.</th>
@@ -58,7 +58,13 @@
         <tbody>
             {% for lancamento in lancamentos %}
             <tr>
-                <td>{{ lancamento.data_aprovacao.strftime('%d/%m/%Y') }}</td>
+                <td>
+    {% if lancamento.data_aprovacao %}
+        {{ lancamento.data_aprovacao.strftime('%d/%m/%Y') }}
+    {% else %}
+        -
+    {% endif %}
+</td>
                 <td>{{ lancamento.operadora.nome }}</td>
                 <td>{{ lancamento.servico.nome }}</td>
                 <td class="text-right">{{ lancamento.quantidade }}</td>

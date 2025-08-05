@@ -46,10 +46,20 @@
     <div class="app-container">
         <nav class="sidebar">
             <div class="sidebar-top">
-                <a href="{{ url_for('homepage') }}">
-                    <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
-                </a>
-            </div>
+    {% if current_user.is_authenticated and current_user.pode('acessar_dashboard') %}
+        <a href="{{ url_for('homepage') }}">
+            <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
+        </a>
+    {% elif current_user.is_authenticated %}
+        <a href="{{ url_for('lancamentos_page') }}">
+            <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
+        </a>
+    {% else %}
+        <a href="#">
+            <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
+        </a>
+    {% endif %}
+</div>
             <div class="sidebar-nav">
                 {% if current_user.is_authenticated %}
                     {% if current_user.pode('acessar_dashboard') %}
@@ -57,11 +67,11 @@
                             <i data-lucide="layout-dashboard"></i><h4>Dashboard</h4>
                         </a>
                     {% endif %}
-                    {% if current_user.pode('lancar_repasse') %}
-                        <a href="{{ url_for('lancamentos_page') }}" class="nav-item {% if request.endpoint == 'lancamentos_page' %}active{% endif %}">
-                            <i data-lucide="send-to-back"></i><h4>Lançar Repasse</h4>
-                        </a>
-                    {% endif %}
+                    {% if current_user.pode('lancar_repasse') or current_user.pode('ver_lancamentos') %}
+    <a href="{{ url_for('lancamentos_page') }}" class="nav-item {% if request.endpoint == 'lancamentos_page' %}active{% endif %}">
+        <i data-lucide="send-to-back"></i><h4>Lançar Repasse</h4>
+    </a>
+{% endif %}
                     {% if current_user.pode('acessar_financeiro') %}
                         <a href="{{ url_for('financeiro_page') }}" class="nav-item {% if request.endpoint == 'financeiro_page' %}active{% endif %}">
                             <i data-lucide="trending-up"></i><h4>Financeiro</h4>

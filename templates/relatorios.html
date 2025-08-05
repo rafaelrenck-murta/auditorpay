@@ -166,12 +166,13 @@
             </div>
 
             <footer class="form-footer">
-                <a href="{{ url_for('relatorios_page') }}" role="button" class="secondary">Limpar Tudo</a>
-                <button type="button" id="generate-report-btn" class="btn-primary">
-                    <i data-lucide="search"></i>
-                    <span>Gerar Relatório</span>
-                </button>
-            </footer>
+    <a href="{{ url_for('relatorios_page') }}" role="button" class="secondary">Limpar Tudo</a>
+    
+    <button type="button" id="generate-report-btn" class="btn-primary">
+        <i data-lucide="search"></i>
+        <span>Gerar Relatório</span>
+    </button>
+</footer>
         </form>
     </article>
 
@@ -254,21 +255,21 @@ document.addEventListener('DOMContentLoaded', function () {
         // !! INÍCIO DA CORREÇÃO: LÓGICA DOS BOTÕES REINTEGRADA AQUI !!
         // ================================================================
         const queryParams = new URLSearchParams(filtros);
+        
+        // As URLs agora são geradas com a função url_for do Flask, garantindo que estejam sempre corretas.
         let buttonsHTML = `
-            <a href="/relatorios/exportar_excel?${queryParams.toString()}" role="button" class="btn-secondary">
+            <a href="{{ url_for('exportar_relatorio_excel') }}?${queryParams.toString()}" role="button" class="btn-secondary">
                 <i data-lucide="sheet"></i><span>Exportar Excel</span>
             </a>
-            <a href="/relatorios/exportar_pdf?${queryParams.toString()}" role="button" class="outline">
-                <i data-lucide="file-text"></i><span>Exportar PDF</span>
-            </a>
-            <a href="/relatorios/extratos_lote?${queryParams.toString()}" role="button" class="btn-primary">
+            <a href="{{ url_for('extratos_lote_zip') }}?${queryParams.toString()}" role="button" class="btn-secondary outline">
                 <i data-lucide="archive"></i><span>Baixar Extratos</span>
             </a>
         `;
 
+        // O botão de "Gerar Extrato" só aparece se um profissional for selecionado
         if (filtros.profissional_id) {
             buttonsHTML += `
-                <a href="/relatorios/extrato_profissional_pdf?${queryParams.toString()}" role="button" class="btn-primary">
+                <a href="{{ url_for('extrato_profissional_pdf') }}?${queryParams.toString()}" role="button" class="btn-primary" target="_blank">
                     <i data-lucide="user-check"></i><span>Gerar Extrato</span>
                 </a>
             `;

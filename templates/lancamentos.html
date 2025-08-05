@@ -7,7 +7,9 @@
 
 {% block content %}
     <header class="page-header">
-        <h1>Lançamentos de Repasse</h1>
+    <h1>Lançamentos de Repasse</h1>
+
+    {% if current_user.pode('lancar_repasse') %}
         <div class="header-controls">
             <button class="btn-secondary" onclick="abrirModal('modal-importar')">
                 <i data-lucide="upload-cloud"></i>
@@ -18,8 +20,8 @@
                 <span>Novo Lançamento Manual</span>
             </button>
         </div>
+    {% endif %}
     </header>
-
     <article class="data-list-card content-placeholder" style="margin-top: 1.5rem;">
     
     <header class="card-header">
@@ -97,7 +99,7 @@
                         <th>Data Auditoria</th><th>Profissional</th><th>Papel</th>
                         <th>UF</th><th>Operadora</th><th>Serviço</th>
                         <th>Qtd.</th><th>Valor Unit.</th><th>Valor Total</th>
-                        <th>Data de Envio</th><th style="text-align: right;">Ações</th>
+                        <th>Status Auditor</th> <th>Data de Envio</th><th style="text-align: right;">Ações</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -112,17 +114,38 @@
                         <td>{{ lancamento.quantidade }}</td>
                         <td>R$ {{ "%.2f"|format(lancamento.valor_unitario_contrato|float)|replace('.', ',') }}</td>
                         <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
-                        <td>{{ lancamento.data_criacao.strftime('%d/%m/%Y %H:%M') }}</td>
-                        <td class="actions-cell">
-    <a href="{{ url_for('clonar_lancamento', id=lancamento.id) }}" role="button" class="btn-action clone" title="Clonar este lançamento">
-        <i data-lucide="copy"></i>
-    </a>
-    {% if lancamento.status_aprovacao == 'Pendente' %}
-    <form method="POST" action="{{ url_for('excluir_lancamento', id=lancamento.id) }}" onsubmit="return confirm('Tem certeza que deseja excluir este lançamento?');">
-        <button type="submit" class="btn-action delete" title="Excluir este lançamento">
-            <i data-lucide="trash-2"></i>
-        </button>
-    </form>
+
+<td>
+    <span class="status-badge status-{{ lancamento.status_auditor|lower|replace(' ', '-') }}" title="{{ lancamento.motivo_discordancia or '' }}">
+        {{ lancamento.status_auditor }}
+    </span>
+</td>
+
+<td>{{ lancamento.data_criacao.strftime('%d/%m/%Y %H:%M') }}</td>
+<td class="actions-cell">
+    {# --- VISÃO PARA ADMINISTRADORES E QUEM PODE CRIAR LANÇAMENTOS --- #}
+    {% if current_user.pode('lancar_repasse') %}
+        <a href="{{ url_for('clonar_lancamento', id=lancamento.id) }}" role="button" class="btn-action clone" title="Clonar este lançamento">
+            <i data-lucide="copy"></i>
+        </a>
+        {% if lancamento.status_aprovacao == 'Pendente' %}
+            <form method="POST" action="{{ url_for('excluir_lancamento', id=lancamento.id) }}" onsubmit="return confirm('Tem certeza que deseja excluir este lançamento?');">
+                <button type="submit" class="btn-action delete" title="Excluir este lançamento">
+                    <i data-lucide="trash-2"></i>
+                </button>
+            </form>
+        {% endif %}
+
+    {# --- VISÃO PARA O AUDITOR/PROFISSIONAL --- #}
+    {% else %}
+        {# Se o lançamento ainda espera uma ação do auditor... #}
+        {% if lancamento.status_auditor == 'Pendente de Ação' %}
+            <button type="button" class="btn-sm btn-success btn-concordar" data-lancamento-id="{{ lancamento.id }}">Concordar</button>
+            <button type="button" class="btn-sm btn-danger btn-discordar" data-lancamento-id="{{ lancamento.id }}">Discordar</button>
+        {% else %}
+            {# Se ele já agiu, não há mais ações disponíveis para ele nesta linha #}
+            <span>-</span>
+        {% endif %}
     {% endif %}
 </td>
                     </tr>
@@ -302,7 +325,57 @@
                 }, 10);
             }
         }
+// Função auxiliar para fazer chamadas ao backend
+function fetchAction(url, options = {}) {
+    options.method = options.method || 'POST';
+    options.headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
 
+    fetch(url, options)
+        .then(response => response.json().then(data => ({ ok: response.ok, data })))
+        .then(({ ok, data }) => {
+            if (ok) {
+                alert(data.message || 'Ação realizada com sucesso!');
+                location.reload();
+            } else {
+                throw new Error(data.message || 'A ação falhou.');
+            }
+        })
+        .catch(error => {
+            console.error('Erro na ação:', error);
+            alert(error.message);
+        });
+}
+
+// Listener de cliques para os novos botões
+document.addEventListener('click', function(event) {
+    const btn = event.target.closest('button[data-lancamento-id]');
+    if (!btn) return;
+
+    const id = btn.dataset.lancamentoId;
+
+    if (btn.classList.contains('btn-concordar')) {
+        if (confirm('Tem a certeza que deseja concordar com este lançamento? Esta ação não pode ser desfeita.')) {
+            fetchAction(`/lancamento/concordar/${id}`);
+        }
+    }
+    else if (btn.classList.contains('btn-discordar')) {
+        const motivo = prompt('Por favor, informe o motivo da discordância:');
+        if (motivo && motivo.trim() !== '') {
+            fetchAction(`/lancamento/discordar/${id}`, {
+                body: JSON.stringify({ motivo: motivo })
+            });
+        }
+    }
+});
+
+// Adicione também este pequeno CSS para os novos status, se ainda não o fez
+const style = document.createElement('style');
+style.innerHTML = `
+    .status-badge.status-concordado { background-color: #0d6efd; color: white; }
+    .status-badge.status-discordado { background-color: #6c757d; color: white; }
+    .status-badge.status-pendente-de-ação { background-color: #fd7e14; color: white; }
+`;
+document.head.appendChild(style);
         function fecharModal(modalId) {
             const modal = document.getElementById(modalId);
             if (modal) {
