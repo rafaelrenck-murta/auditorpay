@@ -2548,6 +2548,8 @@ def revisar_importacao():
 @login_required
 def extrato_profissional_pdf():
     try:
+        logo_path = pathlib.Path(current_app.root_path) / 'static' / 'img' / 'sua_logo.png'
+        logo_uri = logo_path.as_uri()
         # Pega os filtros da URL
         profissional_id = request.args.get('profissional_id', type=int)
         data_inicio_str = request.args.get('data_inicio')
@@ -2597,7 +2599,8 @@ def extrato_profissional_pdf():
                                       total_pago=total_extrato,
                                       data_inicio=data_inicio_str or "Início",
                                       data_fim=data_fim_str or "Fim",
-                                      data_hoje=datetime.now().strftime('%d/%m/%Y'))
+                                      data_hoje=datetime.now().strftime('%d/%m/%Y'),
+                                      logo_path=logo_uri)
         
         from weasyprint import HTML
         return render_pdf(HTML(string=html_para_pdf))
@@ -2610,6 +2613,8 @@ def extrato_profissional_pdf():
 @login_required
 def extratos_lote_zip():
     try:
+        logo_path = pathlib.Path(current_app.root_path) / 'static' / 'img' / 'sua_logo.png'
+        logo_uri = logo_path.as_uri()
         # Adicionada a importação aqui para garantir que a classe HTML esteja disponível.
         from weasyprint import HTML
         
@@ -2657,7 +2662,8 @@ def extratos_lote_zip():
                                               total_pago=total_pago,
                                               data_inicio=data_inicio_str or "Início",
                                               data_fim=data_fim_str or "Fim",
-                                              data_hoje=datetime.now().strftime('%d/%m/%Y'))
+                                              data_hoje=datetime.now().strftime('%d/%m/%Y'),
+                                              logo_path=logo_uri)
                 
                 pdf_bytes = HTML(string=html_para_pdf).write_pdf()
                 
