@@ -791,23 +791,108 @@ details ul[role="listbox"] label {
     font-weight: 600;
     margin-bottom: 0.5rem;
 }
+/* Define uma largura mínima para as células da tabela de contratos */
+.contract-group-card table td {
+    vertical-align: middle;
+}
 
-/* Card que agrupa a tabela de cada operadora */
+/* ====================================================== */
+/* --- LAYOUT DE SERVIÇOS COM FLEXBOX (VERSÃO AJUSTADA) --- */
+/* ====================================================== */
+
+/* Container geral da lista de serviços */
+.servicos-list {
+    padding: 1rem 1.5rem;
+}
+
+/* Estilo para cada linha (cabeçalho e item de serviço) */
+.servico-item, .servico-item-header {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--cor-borda);
+}
+
+.servico-item:last-child {
+    border-bottom: none;
+}
+
+.servico-item-header {
+    font-weight: 600;
+    color: var(--cor-texto-secundario);
+    border-bottom-width: 2px;
+    padding-bottom: 1rem;
+}
+
+
+/* --- CONTROLE PRECISO DAS COLUNAS --- */
+
+/* Coluna 1: Serviço */
+.servico-label, .servico-label-header {
+    flex: 1; /* Faz a coluna de serviço ocupar o espaço restante */
+    text-align: left;
+}
+
+/* Coluna 2: Valor (R$) - Agora aplicamos a largura à DIV container */
+.servico-valor, .servico-valor-header {
+    width: 160px; /* Largura fixa para a coluna de valor */
+    flex-shrink: 0; /* Impede que a coluna encolha */
+    text-align: center;
+}
+
+/* Coluna 3: Ação - Agora aplicamos a largura à DIV container */
+.servico-acao, .servico-acao-header {
+    width: 110px; /* Largura fixa para a coluna de ação */
+    flex-shrink: 0; /* Impede que a coluna encolha */
+    text-align: center;
+}
+
+/* O input e o botão agora ocupam 100% da largura de suas colunas (divs) */
+.valor-input, .servico-acao .btn-sm {
+    width: 100%;
+    box-sizing: border-box; /* Garante que padding não altere a largura total */
+}
+
+/* Estilo do input (mantido como estava) */
+.valor-input {
+    padding: 0.5rem 0.75rem;
+    background-color: #f2f2f2;
+    body.dark-mode & {
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-principal);
+    font-size: 1em;
+    text-align: right; /* Alinha o valor à direita dentro do campo */
+}
+
+/* Estilo do placeholder do input */
+.valor-input::placeholder {
+  color: var(--cor-texto-secundario);
+  opacity: 1;
+}
+
+
+/* --- ESTILOS DO CARD --- */
+/* (O restante do CSS foi mantido, pois já estava correto) */
+
 .contract-group-card {
     background-color: var(--cor-superficie);
     border-radius: var(--raio-borda);
     border: 1px solid var(--cor-borda);
     margin-top: 2rem;
-    overflow: hidden; /* Garante que o raio da borda seja aplicado à tabela */
+    overflow: hidden;
 }
 
 .contract-group-card .card-header {
     padding: 1rem 1.5rem;
-    background-color: rgba(0,0,0,0.1); /* Um pouco mais escuro que a superfície */
+    background-color: rgba(0,0,0,0.1);
 }
 
 body.light-mode .contract-group-card .card-header {
-     background-color: rgba(0,0,0,0.03); /* Equivalente para o tema claro */
+     background-color: rgba(0,0,0,0.03);
 }
 
 .contract-group-card .card-header h4 {
@@ -2620,4 +2705,237 @@ html[data-theme="dark"] .recent-activity-card table tbody tr:nth-child(even) {
 /* Garante que os cabeçalhos da tabela também usem a cor de texto correta */
 html[data-theme="dark"] table th {
     color: var(--cor-texto-secundario);
+}
+/* ================================= */
+/* --- ESTILOS PARA FERRAMENTAS    --- */
+/* ================================= */
+
+/* Card que agrupa as ferramentas de filtro e lançamento */
+.card-ferramentas {
+    background-color: var(--cor-superficie);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-borda);
+    padding: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+.card-ferramentas h4 {
+    margin-top: 0;
+    margin-bottom: 1rem;
+    font-weight: 600;
+}
+
+/* Container para os formulários de filtro */
+.filtros-form {
+    display: flex;
+    gap: 1.5rem; /* Espaço entre os campos de filtro */
+}
+
+/* Estilo genérico para inputs e selects dentro dos formulários */
+.filtros-form .form-control {
+    width: 100%;
+    flex: 1; /* Faz com que os campos dividam o espaço igualmente */
+    padding: 0.5rem 0.75rem;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-principal);
+    font-size: 1em;
+}
+
+/* Garante que o select tenha a mesma aparência */
+.filtros-form select.form-control {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 0.5rem center;
+    background-repeat: no-repeat;
+    background-size: 1.5em 1.5em;
+    padding-right: 2.5rem;
+}
+/* ================================= */
+/* --- ESTILOS PARA LANÇAMENTO     --- */
+/* ================================= */
+
+/* Divisor entre as ferramentas */
+.ferramentas-divisor {
+    border: none;
+    border-top: 1px solid var(--cor-borda);
+    margin: 2rem 0;
+}
+
+#lancamento-rapido-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.lancamento-inputs {
+    display: flex;
+    gap: 1.5rem;
+}
+
+.instrucao-checkbox {
+    margin: 0.5rem 0 0;
+    font-size: 0.9em;
+    color: var(--cor-texto-secundario);
+}
+
+/* Grid para a lista de checkboxes */
+#lancamento-operadoras-lista {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0.75rem;
+}
+
+/* Estilo para cada item do checkbox */
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    background-color: var(--cor-fundo);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.checkbox-label:hover {
+    background-color: var(--cor-superficie);
+}
+
+.checkbox-label input[type="checkbox"] {
+    width: 1em;
+    height: 1em;
+}
+
+/* Estilo para o botão principal de aplicar */
+#lancamento-aplicar.btn {
+    padding: 0.75rem 1rem;
+    font-weight: 600;
+    align-self: flex-start; /* Alinha o botão à esquerda */
+}
+
+/* Efeito visual para campos atualizados via JS */
+.valor-input.valor-atualizado {
+    background-color: #fef08a; /* Amarelo claro */
+    transition: background-color 0.3s ease-in-out;
+}
+
+body.dark-mode .valor-input.valor-atualizado {
+    background-color: #a16207; /* Amarelo escuro para tema escuro */
+}
+/* Feedback visual para o botão de salvar */
+
+.btn-salvar.btn-success {
+    background-color: #22c55e; /* Verde */
+    border-color: #16a34a;
+}
+
+.btn-salvar.btn-danger {
+    background-color: #ef4444; /* Vermelho */
+    border-color: #dc2626;
+}
+/* ===================================== */
+/* --- ESTILOS PARA AJUSTES FINANCEIROS --- */
+/* ===================================== */
+
+.financial-adjustments-section {
+    margin-top: 3rem;
+}
+
+.ajuste-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+/* --- SOLUÇÃO DEFINITIVA AQUI --- */
+/* Usando Flexbox de forma mais robusta para garantir o alinhamento. */
+.ajuste-form .form-row {
+    display: flex;
+    flex-wrap: nowrap; /* Impede que os itens quebrem para a próxima linha */
+    gap: 1.5rem;       /* Mantém o espaçamento entre os campos */
+    width: 100%;
+}
+
+/* Define que cada grupo de formulário deve ser flexível */
+.ajuste-form .form-group {
+    flex: 1 1 30%; /* Permite que os itens cresçam e encolham, com uma base de 30% */
+    display: flex;
+    flex-direction: column;
+    min-width: 0;  /* Previne problemas de overflow com conteúdo longo */
+}
+/* --- FIM DA SOLUÇÃO --- */
+
+
+.ajuste-form label {
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+    font-size: 0.9em;
+}
+
+.ajuste-form .form-control {
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    background-color: var(--cor-fundo);
+    border: 1px solid var(--cor-borda);
+    border-radius: 8px;
+    color: var(--cor-texto-principal);
+    font-size: 1em;
+}
+
+.ajuste-form button.btn {
+    align-self: flex-start;
+    padding: 0.75rem 1.5rem;
+}
+
+.history-card {
+    margin-top: 2rem;
+    background-color: var(--cor-superficie);
+    border: 1px solid var(--cor-borda);
+    border-radius: var(--raio-borda);
+    overflow: hidden;
+}
+
+.history-card h4 {
+    margin: 0;
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--cor-borda);
+}
+
+.table-responsive {
+    overflow-x: auto;
+}
+
+table.table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+table.table th, table.table td {
+    padding: 1rem 1.5rem;
+    text-align: left;
+    border-bottom: 1px solid var(--cor-borda);
+}
+
+table.table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.text-right {
+    text-align: right !important;
+}
+
+.text-center {
+    text-align: center !important;
+}
+
+.text-success {
+    color: #16a34a; /* Verde */
+}
+
+.text-danger {
+    color: #dc2626; /* Vermelho */
 }

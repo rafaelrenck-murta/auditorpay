@@ -1,0 +1,96 @@
+{% extends 'pdf_base.html' %}
+
+{% block title %}Demonstrativo de Pagamento - {{ mes_competencia }}{% endblock %}
+
+{% block content %}
+<style>
+    /* Estilos específicos para o Demonstrativo de Pagamento */
+    h1 { color: #20847D; font-size: 18pt; margin-bottom: 0; margin-top: 1rem; text-align: center;}
+    h2 { font-size: 14pt; border-bottom: 1px solid #ccc; padding-bottom: 0.5rem; margin-top: 2rem; }
+    .info-section { background-color: #F4F7F6; padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem; }
+    .info-section p { margin: 0; padding: 0.2rem 0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; page-break-inside: auto; }
+    tr { page-break-inside: avoid; page-break-after: auto; }
+    th, td { border: 1px solid #ccc; padding: 0.6rem; text-align: left; font-size: 10pt; }
+    th { background-color: #E6F3F2; }
+    .total-row td { font-weight: bold; background-color: #E6F3F2; }
+    .text-right { text-align: right; }
+    .text-success { color: #16a34a; }
+    .text-danger { color: #dc2626; }
+    .summary-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin: 1.5rem 0; }
+    .summary-box { background-color: #F4F7F6; padding: 1rem; border-radius: 8px; text-align: center; }
+    .summary-box p { margin: 0; font-size: 9pt; color: #666; }
+    .summary-box h3 { margin: 0.25rem 0 0; font-size: 14pt; }
+    .page-break { page-break-after: always; }
+    .demonstrativo:last-child { page-break-after: avoid; }
+</style>
+
+<div class="container">
+    {% for user_id, data in dados_relatorio.items() %}
+        <div class="demonstrativo page-break">
+            <div class="header-section" style="text-align: center; margin-bottom: 1.5rem;">
+                <h1>Demonstrativo de Pagamento</h1>
+                <p>{{ mes_competencia }}</p>
+            </div>
+            <div class="info-section">
+                <p><strong>Profissional:</strong> {{ data.profissional.nome_completo }}</p>
+            </div>
+
+            <div class="summary-grid">
+                <div class="summary-box">
+                    <p>Total de Proventos</p>
+                    <h3>R$ {{ "%.2f"|format(data.total_proventos)|replace('.', ',') }}</h3>
+                </div>
+                <div class="summary-box">
+                    <p>Total de Descontos</p>
+                    <h3 class="text-danger">R$ {{ "%.2f"|format(data.total_descontos)|replace('.', ',') }}</h3>
+                </div>
+                <div class="summary-box" style="background-color: #E6F3F2; border: 1px solid #20847D;">
+                    <p><strong>TOTAL LÍQUIDO A RECEBER</strong></p>
+                    <h3 style="color: #20847D;">R$ {{ "%.2f"|format(data.total_liquido)|replace('.', ',') }}</h3>
+                </div>
+            </div>
+            
+            <h2>Proventos</h2>
+            <table>
+                <thead><tr><th>Descrição</th><th class="text-right">Valor (R$)</th></tr></thead>
+                <tbody>
+                    {% for item in data.proventos %}
+                        <tr>
+                            <td>
+                                {% if item.__tablename__ == 'lancamento' %}
+                                    Repasse: {{ item.servico.nome }} ({{ item.operadora.nome }})
+                                {% else %}
+                                    Ajuste: {{ item.tipo }} - {{ item.descricao }}
+                                {% endif %}
+                            </td>
+                            <td class="text-right">{{ "%.2f"|format(item.valor_total_repasse if item.__tablename__ == 'lancamento' else item.valor)|replace('.', ',') }}</td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="2">Nenhum provento neste período.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <h2>Descontos</h2>
+            <table>
+                <thead><tr><th>Descrição</th><th class="text-right">Valor (R$)</th></tr></thead>
+                <tbody>
+                    {% for item in data.descontos %}
+                        <tr>
+                            <td>Ajuste: {{ item.tipo }} - {{ item.descricao }}</td>
+                            <td class="text-right">{{ "%.2f"|format(item.valor)|replace('.', ',') }}</td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="2">Nenhum desconto neste período.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="demonstrativo">
+            <p>Nenhum dado encontrado para os profissionais e o período selecionado.</p>
+        </div>
+    {% endfor %}
+</div>
+{% endblock %}

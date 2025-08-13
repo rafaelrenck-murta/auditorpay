@@ -2,7 +2,7 @@
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
-    <title>Extrato de Pagamentos - {{ profissional.nome_completo }}</title>
+    <title>Extrato de Lançamentos - {{ profissional.nome_completo }}</title>
     <style>
         @page { size: A4; margin: 1.5cm; }
         body { font-family: 'Inter', sans-serif; font-size: 10pt; color: #333; }
@@ -11,25 +11,33 @@
         .header .company-info { text-align: right; font-size: 8pt; color: #666; }
         h1 { color: #20847D; font-size: 18pt; margin-bottom: 0; margin-top: 1rem;}
         h2 { font-size: 14pt; border-bottom: 1px solid #ccc; padding-bottom: 0.5rem; margin-top: 2rem; }
-        .info-section { background-color: #F4F7F6; padding: 1rem; border-radius: 8px; margin-bottom: 2rem; }
+        .info-section { background-color: #F4F7F6; padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem; }
         .info-section p { margin: 0; padding: 0.2rem 0; }
-        table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+        table { width: 100%; border-collapse: collapse; margin-top: 1rem; page-break-inside: auto; }
+        tr { page-break-inside: avoid; page-break-after: auto; }
         th, td { border: 1px solid #ccc; padding: 0.6rem; text-align: left; }
         th { background-color: #E6F3F2; font-size: 9pt; }
         .total-row td { font-weight: bold; background-color: #E6F3F2; }
         .text-right { text-align: right; }
+        .text-success { color: #16a34a; }
+        .text-danger { color: #dc2626; }
+        .summary-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin: 1.5rem 0; }
+        .summary-box { background-color: #F4F7F6; padding: 1rem; border-radius: 8px; text-align: center; }
+        .summary-box p { margin: 0; font-size: 9pt; color: #666; }
+        .summary-box h3 { margin: 0.25rem 0 0; font-size: 14pt; }
         .footer { position: fixed; bottom: -1cm; left: 0; right: 0; text-align: center; font-size: 8pt; color: #888; }
+        /* Estilos para os status dos lançamentos */
+        .status-badge { padding: 0.2rem 0.5rem; border-radius: 12px; font-size: 8pt; font-weight: 600; color: #fff; white-space: nowrap; }
+        .status-pendente { background-color: #ffc107; color: #333; }
+        .status-aprovado { background-color: #198754; }
+        .status-pago { background-color: #0d6efd; }
     </style>
 </head>
 <body>
-    <div class="footer">
-        AuditorPay - Extrato gerado em {{ data_hoje }}
-    </div>
+    <div class="footer">AuditorPay - Extrato gerado em {{ data_hoje }}</div>
 
     <div class="header">
-        <div>
-           <img src="{{ logo_path }}" style="max-width: 150px; height: auto;">
-        </div>
+        <div><img src="{{ logo_path }}" style="max-width: 150px; height: auto;"></div>
         <div class="company-info">
             <strong>Murta Consultoria Gestão e Auditoria</strong><br>
             Av. Republica do Libano, 251, RioMar Trade Center<br>
@@ -38,48 +46,91 @@
         </div>
     </div>
 
-    <h1>Extrato de Pagamentos</h1>
+    <h1>Extrato de Lançamentos</h1>
     
     <div class="info-section">
         <p><strong>Profissional:</strong> {{ profissional.nome_completo }}</p>
     </div>
 
-    <h2>Lançamentos Pagos</h2>
+    <div class="summary-grid">
+        <div class="summary-box">
+            <p>Total de Repasses</p>
+            <h3>R$ {{ "%.2f"|format(total_repasses or 0)|replace('.', ',') }}</h3>
+        </div>
+        <div class="summary-box">
+            <p>Ajustes (Bônus/Descontos)</p>
+            <h3 class="{{ 'text-success' if (total_ajustes or 0) > 0 else 'text-danger' if (total_ajustes or 0) < 0 else '' }}">
+                R$ {{ "%.2f"|format(total_ajustes or 0)|replace('.', ',') }}
+            </h3>
+        </div>
+        <div class="summary-box" style="background-color: #E6F3F2; border: 1px solid #20847D;">
+            <p><strong>VALOR FINAL</strong></p>
+            <h3 style="color: #20847D;">R$ {{ "%.2f"|format(valor_final or 0)|replace('.', ',') }}</h3>
+        </div>
+    </div>
+
+    <h2>Detalhes de Repasses</h2>
     <table>
         <thead>
             <tr>
-                <th style="width: 15%;">Referência</th>
+                <th style="width: 12%;">Data</th>
                 <th>Operadora</th>
                 <th>Serviço</th>
-                <th class="text-right">Qtd.</th>
-                <th class="text-right">Valor Total</th>
+                <th style="width: 12%;">Status</th>
+                <th class="text-right" style="width: 8%;">Qtd.</th>
+                <th class="text-right" style="width: 15%;">Valor Total</th>
             </tr>
         </thead>
         <tbody>
             {% for lancamento in lancamentos %}
             <tr>
-                <td>
-    {% if lancamento.data_aprovacao %}
-        {{ lancamento.data_aprovacao.strftime('%d/%m/%Y') }}
-    {% else %}
-        -
-    {% endif %}
-</td>
-                <td>{{ lancamento.operadora.nome }}</td>
-                <td>{{ lancamento.servico.nome }}</td>
+                <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
+                <td>{{ lancamento.operadora.nome if lancamento.operadora else 'N/A' }}</td>
+                <td>{{ lancamento.servico.nome if lancamento.servico else 'N/A' }}</td>
+                <td><span class="status-badge status-{{ (lancamento.status_aprovacao or '')|lower }}">{{ lancamento.status_aprovacao or 'N/A' }}</span></td>
                 <td class="text-right">{{ lancamento.quantidade }}</td>
-                <td class="text-right">R$ {{ "%.2f"|format(lancamento.valor_total_repasse)|replace('.', ',') }}</td>
+                <td class="text-right">R$ {{ "%.2f"|format(lancamento.valor_total_repasse or 0)|replace('.', ',') }}</td>
             </tr>
             {% else %}
-            <tr>
-                <td colspan="5" style="text-align: center;">Nenhum lançamento pago encontrado para este profissional no período.</td>
-            </tr>
+            <tr><td colspan="6" style="text-align: center;">Nenhum repasse de serviço encontrado no período.</td></tr>
             {% endfor %}
         </tbody>
         <tfoot>
             <tr class="total-row">
-                <td colspan="4" class="text-right">VALOR TOTAL PAGO NO PERÍODO</td>
-                <td class="text-right">R$ {{ "%.2f"|format(total_pago)|replace('.', ',') }}</td>
+                <td colspan="5" class="text-right">Subtotal de Repasses</td>
+                <td class="text-right">R$ {{ "%.2f"|format(total_repasses or 0)|replace('.', ',') }}</td>
+            </tr>
+        </tfoot>
+    </table>
+
+    <h2>Outros Lançamentos (Ajustes)</h2>
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 15%;">Competência</th>
+                <th style="width: 20%;">Tipo</th>
+                <th>Descrição</th>
+                <th class="text-right" style="width: 15%;">Valor</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ajuste in ajustes %}
+            <tr>
+                <td>{{ ajuste.data_competencia.strftime('%m/%Y') }}</td>
+                <td>{{ ajuste.tipo }}</td>
+                <td>{{ ajuste.descricao }}</td>
+                <td class="text-right {{ 'text-success' if (ajuste.valor or 0) > 0 else 'text-danger' }}">
+                    R$ {{ "%.2f"|format(ajuste.valor or 0)|replace('.', ',') }}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" style="text-align: center;">Nenhum ajuste encontrado no período.</td></tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="total-row">
+                <td colspan="3" class="text-right">Subtotal de Ajustes</td>
+                <td class="text-right">R$ {{ "%.2f"|format(total_ajustes or 0)|replace('.', ',') }}</td>
             </tr>
         </tfoot>
     </table>

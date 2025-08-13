@@ -12,50 +12,306 @@
         </div>
     </header>
 
+    <!-- ================================================== -->
+    <!--  SEÇÃO 1: GERENCIAMENTO DE CONTRATOS (JÁ EXISTENTE) -->
+    <!-- ================================================== -->
     <section class="contracts-section">
         <h3>Valores de Repasse por Operadora e Serviço</h3>
         <p class="text-secondary">Defina ou atualize o valor para cada combinação abaixo. Para remover um contrato, apague o valor e salve.</p>
         
+        <div class="card-ferramentas">
+            <!-- Ferramentas de Filtro e Lançamento Rápido -->
+            <h4>Filtros</h4>
+            <div class="filtros-form">
+                <input type="text" id="filtro-servico" class="form-control" placeholder="Filtrar por nome do serviço...">
+                <select id="filtro-operadora" class="form-control">
+                    <option value="">Todas as Operadoras</option>
+                    {% for operadora in operadoras %}
+                        <option value="{{ operadora.nome }}">{{ operadora.nome }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <hr class="ferramentas-divisor">
+            <h4>Lançamento Rápido</h4>
+            <div id="lancamento-rapido-form">
+                <div class="lancamento-inputs">
+                    <select id="lancamento-servico" class="form-control">
+                        <option value="">Selecione um serviço</option>
+                        {% for servico in servicos %}
+                            <option value="{{ servico.nome | lower }}">{{ servico.nome }}</option>
+                        {% endfor %}
+                    </select>
+                    <input type="number" id="lancamento-valor" step="0.01" min="0" class="form-control" placeholder="Valor (R$)">
+                </div>
+                <p class="instrucao-checkbox">Aplicar para as operadoras:</p>
+                <div id="lancamento-operadoras-lista">
+                    {% for operadora in operadoras %}
+                        <label class="checkbox-label">
+                            <input type="checkbox" class="operadora-checkbox" value="{{ operadora.nome }}">
+                            <span>{{ operadora.nome }}</span>
+                        </label>
+                    {% endfor %}
+                </div>
+                <button id="lancamento-aplicar" class="btn btn-primary">Aplicar para Selecionadas</button>
+            </div>
+        </div>
+
+        <!-- Loop das Operadoras e Serviços -->
         {% for operadora in operadoras %}
-            <article class="contract-group-card">
+            <article class="contract-group-card" data-nome-operadora="{{ operadora.nome }}">
                 <header class="card-header">
                     <h4>{{ operadora.nome }}</h4>
                 </header>
-                <div class="table-container">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Serviço</th>
-                                <th style="width: 180px;">Valor (R$)</th>
-                                <th style="width: 130px; text-align: right;">Ação</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for servico in servicos %}
-                                <form action="{{ url_for('salvar_contrato') }}" method="POST" class="contract-row-form">
-                                    <input type="hidden" name="id_user" value="{{ user.id }}">
-                                    <input type="hidden" name="id_operadora" value="{{ operadora.id }}">
-                                    <input type="hidden" name="id_servico" value="{{ servico.id }}">
-
-                                    <td>{{ servico.nome }}</td>
-                                    <td>
-                                        <input type="number" name="valor" step="0.01" min="0" 
-                                               value="{{ valores_existentes.get((operadora.id, servico.id), '') }}"
-                                               placeholder="Não definido"
-                                               class="valor-input">
-                                    </td>
-                                    <td class="actions-cell">
-                                        <button type="submit" class="btn-sm btn-primary">
-                                            <i data-lucide="save"></i>
-                                            <span>Salvar</span>
-                                        </button>
-                                    </td>
-                                </form>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                <div class="servicos-list">
+                    <div class="servico-item-header">
+                        <span class="servico-label-header">Serviço</span>
+                        <span class="servico-valor-header">Valor (R$)</span>
+                        <span class="servico-acao-header">Ação</span>
+                    </div>
+                   {% for servico in servicos %}
+                        <div class="servico-item" data-nome-servico="{{ servico.nome | lower }}">
+                            <span class="servico-label">{{ servico.nome }}</span>
+                            <div class="servico-valor">
+                                <input type="number" name="valor-{{ operadora.id }}-{{ servico.id }}" step="0.01" min="0" value="{{ valores_existentes.get((operadora.id, servico.id), '') }}" placeholder="Não definido" class="valor-input">
+                            </div>
+                            <div class="servico-acao">
+                                <button type="button" class="btn-sm btn-primary btn-salvar" data-id-user="{{ user.id }}" data-id-operadora="{{ operadora.id }}" data-id-servico="{{ servico.id }}">
+                                    <i data-lucide="save"></i>
+                                    <span>Salvar</span>
+                                </button>
+                            </div>
+                        </div>
+                    {% endfor %}
                 </div>
             </article>
         {% endfor %}
     </section>
+
+    <!-- ================================================== -->
+    <!--  SEÇÃO 2: AJUSTES FINANCEIROS (NOVO TRECHO AQUI!)  -->
+    <!-- ================================================== -->
+    <section class="financial-adjustments-section">
+    <h3>Ajustes Financeiros</h3>
+    <p class="text-secondary">Adicione descontos, multas, bônus ou outros lançamentos manuais para este auditor.</p>
+
+    <article class="card-ferramentas">
+        <h4>Novo Lançamento</h4>
+        <form action="{{ url_for('adicionar_ajuste') }}" method="POST" class="ajuste-form">
+            <input type="hidden" name="id_user" value="{{ user.id }}">
+            
+            <!-- Linha de campos principais -->
+            <div class="ajuste-form-row">
+                
+                <!-- Grupo do Valor -->
+                <div class="ajuste-form-group">
+                    <label for="valor_ajuste">Valor (R$)</label>
+                    <input type="number" name="valor" id="valor_ajuste" step="0.01" class="form-control" placeholder="-50.00 para desconto" required>
+                </div>
+
+                <!-- Grupo do Mês de Competência -->
+                <div class="ajuste-form-group">
+                    <label for="competencia_ajuste">Mês de Competência</label>
+                    <!-- A LINHA ESSENCIAL É ESTA -->
+                    <input type="text" name="data_competencia" id="seletor-mes" class="form-control" placeholder="Selecione o mês..." required>
+                </div>
+
+                <!-- Grupo do Tipo -->
+                <div class="ajuste-form-group">
+                    <label for="tipo_ajuste">Tipo</label>
+                    <select name="tipo" id="tipo_ajuste" class="form-control" required>
+                        <option value="">Selecione...</option>
+                        <option value="Multa">Multa</option>
+                        <option value="Abatimento">Abatimento</option>
+                        <option value="Adiantamento">Adiantamento</option>
+                        <option value="Ajuda de Custo">Ajuda de Custo</option>
+                        <option value="Outros">Outros</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Grupo da Descrição (fica em sua própria linha) -->
+            <div class="ajuste-form-group">
+                <label for="descricao_ajuste">Descrição / Motivo</label>
+                <textarea name="descricao" id="descricao_ajuste" class="form-control" rows="3" placeholder="Ex: Desconto referente ao atraso na entrega do relatório de Jun/2025" required></textarea>
+            </div>
+
+            <button type="submit" class="btn btn-primary">Adicionar Lançamento</button>
+        </form>
+    </article>
+
+    <!-- A tabela de histórico permanece a mesma -->
+    <article class="history-card">
+        <h4>Histórico de Lançamentos</h4>
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Competência</th>
+                        <th>Data Lanç.</th>
+                        <th>Tipo</th>
+                        <th>Descrição</th>
+                        <th class="text-right">Valor (R$)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ajuste in user.ajustes | sort(attribute='data_competencia', reverse=True) %}
+                    <tr>
+                        <td>{{ ajuste.data_competencia.strftime('%m/%Y') }}</td>
+                        <td>{{ ajuste.data_lancamento.strftime('%d/%m/%Y') }}</td>
+                        <td>{{ ajuste.tipo }}</td>
+                        <td>{{ ajuste.descricao }}</td>
+                        <td class="text-right {% if ajuste.valor > 0 %}text-success{% elif ajuste.valor < 0 %}text-danger{% endif %}">
+                            {{ "%.2f"|format(ajuste.valor) }}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center">Nenhum ajuste encontrado.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+</section>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/monthSelect/index.js"></script>
+    <script>
+        // Todo o seu JavaScript existente vai aqui...
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- ATIVAÇÃO DO SELETOR DE MÊS ---
+            flatpickr("#seletor-mes", {
+                plugins: [
+                    new monthSelectPlugin({
+                        shorthand: true,   // Mostra "Jan", "Fev", etc.
+                        dateFormat: "Y-m", // Formato enviado ao servidor: "2025-08"
+                        altFormat: "F de Y", // Formato mostrado ao usuário: "Agosto de 2025"
+                    })
+                ]
+            });
+            // Lógica de Filtros...
+            const filtroServicoInput = document.getElementById('filtro-servico');
+            const filtroOperadoraSelect = document.getElementById('filtro-operadora');
+
+            function aplicarFiltros() {
+                const termoServico = filtroServicoInput.value.toLowerCase();
+                const operadoraSelecionada = filtroOperadoraSelect.value;
+                document.querySelectorAll('.contract-group-card').forEach(card => {
+                    const nomeOperadoraCard = card.dataset.nomeOperadora;
+                    const operadoraMatch = operadoraSelecionada === '' || nomeOperadoraCard === operadoraSelecionada;
+                    if (operadoraMatch) {
+                        card.style.display = 'block';
+                        let servicosVisiveisNoCard = 0;
+                        card.querySelectorAll('.servico-item').forEach(item => {
+                            const nomeServicoItem = item.dataset.nomeServico;
+                            const servicoMatch = nomeServicoItem.includes(termoServico);
+                            if (servicoMatch) {
+                                item.style.display = 'flex';
+                                servicosVisiveisNoCard++;
+                            } else {
+                                item.style.display = 'none';
+                            }
+                        });
+                        if (servicosVisiveisNoCard === 0 && termoServico !== '') {
+                             card.style.display = 'none';
+                        }
+                    } else {
+                        card.style.display = 'none';
+                    }
+                });
+            }
+            filtroServicoInput.addEventListener('input', aplicarFiltros);
+            filtroOperadoraSelect.addEventListener('change', aplicarFiltros);
+
+            // Lógica de Lançamento Rápido...
+            const lancamentoServicoSelect = document.getElementById('lancamento-servico');
+            const lancamentoValorInput = document.getElementById('lancamento-valor');
+            const lancamentoAplicarBtn = document.getElementById('lancamento-aplicar');
+            const operadorasCheckboxes = document.querySelectorAll('#lancamento-operadoras-lista .operadora-checkbox');
+
+            lancamentoAplicarBtn.addEventListener('click', () => {
+                const servicoSelecionado = lancamentoServicoSelect.value;
+                const valorParaAplicar = lancamentoValorInput.value;
+                if (servicoSelecionado === '' || valorParaAplicar === '') {
+                    alert('Por favor, selecione um serviço e defina um valor antes de aplicar.');
+                    return;
+                }
+                const operadorasSelecionadas = [];
+                operadorasCheckboxes.forEach(checkbox => {
+                    if (checkbox.checked) {
+                        operadorasSelecionadas.push(checkbox.value);
+                    }
+                });
+                if (operadorasSelecionadas.length === 0) {
+                    alert('Por favor, selecione pelo menos uma operadora.');
+                    return;
+                }
+                operadorasSelecionadas.forEach(nomeOperadora => {
+                    const cardOperadora = document.querySelector(`.contract-group-card[data-nome-operadora="${nomeOperadora}"]`);
+                    if (cardOperadora) {
+                        const itemServico = cardOperadora.querySelector(`.servico-item[data-nome-servico="${servicoSelecionado}"]`);
+                        if (itemServico) {
+                            const inputValor = itemServico.querySelector('.valor-input');
+                            inputValor.value = valorParaAplicar;
+                            inputValor.classList.add('valor-atualizado');
+                            setTimeout(() => {
+                                inputValor.classList.remove('valor-atualizado');
+                            }, 2000);
+                        }
+                    }
+                });
+                lancamentoValorInput.value = '';
+                lancamentoServicoSelect.value = '';
+                operadorasCheckboxes.forEach(checkbox => checkbox.checked = false);
+            });
+            
+            // Lógica de Salvamento com AJAX...
+            document.querySelectorAll('.btn-salvar').forEach(button => {
+                button.addEventListener('click', (event) => {
+                    const btn = event.currentTarget;
+                    const originalText = btn.querySelector('span').textContent;
+                    const container = btn.closest('.servico-item');
+                    const inputValor = container.querySelector('.valor-input');
+                    const idUser = btn.dataset.idUser;
+                    const idOperadora = btn.dataset.idOperadora;
+                    const idServico = btn.dataset.idServico;
+                    const valor = inputValor.value;
+                    const nomeCampoValor = inputValor.name;
+                    btn.disabled = true;
+                    btn.querySelector('span').textContent = 'Salvando...';
+                    const formData = new FormData();
+                    formData.append('id_user', idUser);
+                    formData.append('id_operadora', idOperadora);
+                    formData.append('id_servico', idServico);
+                    formData.append(nomeCampoValor, valor);
+                    fetch("{{ url_for('salvar_contrato') }}", {
+                        method: 'POST',
+                        body: formData
+                    })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success) {
+                            btn.querySelector('span').textContent = 'Salvo!';
+                            btn.classList.add('btn-success');
+                        } else {
+                            btn.querySelector('span').textContent = 'Erro!';
+                            btn.classList.add('btn-danger');
+                            console.error('Erro ao salvar:', data.message);
+                        }
+                    })
+                    .catch(error => {
+                        btn.querySelector('span').textContent = 'Erro!';
+                        btn.classList.add('btn-danger');
+                        console.error('Erro de rede:', error);
+                    })
+                    .finally(() => {
+                        setTimeout(() => {
+                            btn.disabled = false;
+                            btn.querySelector('span').textContent = originalText;
+                            btn.classList.remove('btn-success', 'btn-danger');
+                        }, 2000);
+                    });
+                });
+            });
+        });
+    </script>
 {% endblock %}

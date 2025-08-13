@@ -1,4 +1,3 @@
-
 {% extends 'base.html' %}
 
 {% block page_title %}
@@ -7,25 +6,26 @@
 
 {% block page_css %}
 <style>
+    /* Seus estilos existentes para o gerador de relatórios (dnd) */
     .dnd-container {
         display: grid;
         grid-template-columns: 1fr auto 1fr;
         align-items: center;
         gap: 1rem;
-        border-top: 1px solid var(--border-color);
+        border-top: 1px solid var(--cor-borda);
         padding-top: 1.5rem;
         margin-top: 1.5rem;
     }
     .dnd-box {
-        border: 1px solid var(--border-color);
+        border: 1px solid var(--cor-borda);
         border-radius: 8px;
         padding: 1rem;
-        background-color: var(--background-secondary-color);
+        background-color: var(--cor-fundo);
         min-height: 120px;
     }
     .dnd-box strong {
         font-size: 0.9rem;
-        color: var(--text-secondary-color);
+        color: var(--cor-texto-secundario);
         display: block;
         margin-bottom: 0.75rem;
     }
@@ -36,7 +36,7 @@
         gap: 0.5rem;
     }
     .dnd-item {
-        background-color: var(--accent-color, #0d6efd);
+        background-color: var(--cor-primaria);
         color: #fff;
         padding: 0.5rem 1rem;
         border-radius: 20px;
@@ -44,18 +44,12 @@
         cursor: grab;
         user-select: none;
     }
-    .dnd-item:active {
-        cursor: grabbing;
-    }
-    .dnd-arrow {
-        font-size: 2rem;
-        color: var(--text-secondary-color);
-        text-align: center;
-    }
+    .dnd-item:active { cursor: grabbing; }
+    .dnd-arrow { font-size: 2rem; color: var(--cor-texto-secundario); text-align: center; }
     .dnd-item.sortable-ghost {
         background-color: #eef5ff;
-        color: #0d6efd;
-        border: 1px dashed var(--accent-color, #0d6efd);
+        color: var(--cor-primaria);
+        border: 1px dashed var(--cor-primaria);
     }
 </style>
 {% endblock %}
@@ -64,13 +58,14 @@
     <header class="page-header">
         <h1>
             <i data-lucide="file-search"></i>
-            <span>Gerador de Relatórios</span>
+            <span>Gerar Relatórios</span>
         </h1>
         <p class="text-secondary">Selecione os filtros e arraste os campos para criar um relatório personalizado.</p>
     </header>
 
+    <!-- FORMULÁRIO ÚNICO PARA TODOS OS RELATÓRIOS -->
     <article class="form-card">
-       <form id="report-form">
+       <form id="report-form" method="GET">
             <h4>1. Período de Referência</h4>
             <div class="form-grid" style="grid-template-columns: repeat(4, 1fr); align-items: flex-end; gap: 1rem;">
                 <div class="form-group">
@@ -156,28 +151,35 @@
                         <div class="dnd-item" data-value="mes">Mês</div>
                     </div>
                 </div>
-                <div class="dnd-arrow">
-                    <i data-lucide="arrow-left-right"></i>
-                </div>
+                <div class="dnd-arrow"><i data-lucide="arrow-left-right"></i></div>
                 <div class="dnd-box">
                     <strong>Agrupar Relatório Por (na ordem desejada)</strong>
                     <div id="campos-agrupamento" class="dnd-list"></div>
                 </div>
             </div>
 
+            <!-- RODAPÉ ATUALIZADO COM OS DOIS BOTÕES DE AÇÃO -->
             <footer class="form-footer">
-    <a href="{{ url_for('relatorios_page') }}" role="button" class="secondary">Limpar Tudo</a>
-    
-    <button type="button" id="generate-report-btn" class="btn-primary">
-        <i data-lucide="search"></i>
-        <span>Gerar Relatório</span>
-    </button>
-</footer>
+                <a href="{{ url_for('relatorios_page') }}" role="button" class="secondary">Limpar Tudo</a>
+                
+                <!-- Botão para o relatório dinâmico -->
+                <button type="button" id="generate-report-btn" class="btn-primary">
+                    <i data-lucide="search"></i>
+                    <span>Gerar Relatório</span>
+                </button>
+
+                <!-- NOVO BOTÃO para o Demonstrativo -->
+                <button type="submit" formaction="{{ url_for('gerar_demonstrativo') }}" formtarget="_blank" class="btn-primary outline">
+                    <i data-lucide="file-text"></i>
+                    <span>Gerar Demonstrativo</span>
+                </button>
+            </footer>
         </form>
     </article>
 
     <section id="report-results" style="margin-top: 2.5rem;"></section>
 {% endblock %}
+
 
 
 {% block scripts %}
@@ -190,8 +192,18 @@ document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('report-form');
     const resultsContainer = document.getElementById('report-results');
 
-    new Sortable(camposDisponiveisEl, { /* ... sua configuração do Sortable ... */ });
-    new Sortable(camposAgrupamentoEl, { /* ... sua configuração do Sortable ... */ });
+    new Sortable(camposDisponiveisEl, {
+        group: 'shared', // Define um nome de grupo partilhado
+        animation: 150,  // Animação suave ao arrastar
+        ghostClass: 'sortable-ghost' // Classe CSS para o "fantasma" do item
+    });
+
+    // Ativa a funcionalidade para a caixa de "Agrupar Relatório Por"
+    new Sortable(camposAgrupamentoEl, {
+        group: 'shared', // Usa o mesmo nome de grupo para permitir a troca
+        animation: 150,
+        ghostClass: 'sortable-ghost'
+    });
 
     // --- AJUSTE 1: Ação do botão agora chama uma função principal ---
     generateBtn.addEventListener('click', function() {
@@ -294,22 +306,31 @@ document.addEventListener('DOMContentLoaded', function () {
                             </tr>
                         </thead>
                         <tbody>
-                            ${resultados.map(row => `
-                                <tr>
-                                    ${headers.map(h => {
-                                        let cell = row[h];
-                                        if (h === 'data' && cell) {
-                                            const date = new Date(cell);
-                                            return `<td>${date.toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</td>`;
-                                        }
-                                        if (typeof cell === 'number' && !Number.isInteger(cell)) {
-                                            return `<td>R$ ${cell.toFixed(2).replace('.', ',')}</td>`;
-                                        }
-                                        return `<td>${cell === null ? '' : cell}</td>`;
-                                    }).join('')}
-                                </tr>
-                            `).join('')}
-                        </tbody>
+    ${resultados.map(row => `
+        <tr>
+            ${headers.map(h => {
+                let cell = row[h];
+                
+                // --- LÓGICA DE FORMATAÇÃO CORRIGIDA ---
+                // Agora, verificamos se o NOME DA COLUNA inclui a palavra 'valor'.
+                // Se for, e se o conteúdo for um número, formatamos sempre como moeda,
+                // garantimos o alinhamento à direita E adicionamos um padding.
+                if (h.toLowerCase().includes('valor') && typeof cell === 'number') {
+                    return `<td style="text-align: right; padding-right: 1.5rem;">R$ ${cell.toFixed(2).replace('.', ',')}</td>`;
+                }
+                
+                // A lógica para datas e outros tipos de célula continua a mesma.
+                if (h === 'data' && cell) {
+                    const date = new Date(cell);
+                    return `<td>${date.toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</td>`;
+                }
+                
+                return `<td>${cell === null ? '' : cell}</td>`;
+            }).join('')}
+        </tr>
+    `).join('')}
+</tbody>
+
                     </table>
                 </div>
             </article>

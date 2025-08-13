@@ -43,7 +43,49 @@
     .tab-content.active { display: block; }
 </style>
 {% endblock %}
+{% block page_css %}
+<style>
+    /* ... (seus estilos de modal existentes) ... */
 
+    /* ======================================================= */
+    /* ESTILOS PARA O PAINEL DE DETALHES RÁPIDOS ("DRAWER")   */
+    /* ======================================================= */
+    .details-drawer-overlay {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background-color: rgba(0, 0, 0, 0.5); z-index: 1040;
+        opacity: 0; visibility: hidden; transition: opacity 0.3s ease;
+    }
+    .details-drawer-overlay.is-visible { opacity: 1; visibility: visible; }
+    .details-drawer {
+        position: fixed; top: 0; right: 0; width: 100%; max-width: 500px;
+        height: 100%; background-color: var(--cor-superficie);
+        box-shadow: -5px 0 15px rgba(0,0,0,0.2); z-index: 1050;
+        transform: translateX(100%); transition: transform 0.3s ease;
+        display: flex; flex-direction: column;
+    }
+    .details-drawer.is-visible { transform: translateX(0); }
+    .drawer-header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; border-bottom: 1px solid var(--cor-borda); flex-shrink: 0; }
+    .drawer-header h4 { margin: 0; }
+    .drawer-close-btn { background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--cor-texto-secundario); }
+    .drawer-body { padding: 1.5rem; overflow-y: auto; flex-grow: 1; }
+    .drawer-section { margin-bottom: 1.5rem; }
+    .drawer-section h5 { margin-top: 0; margin-bottom: 0.75rem; border-bottom: 1px solid var(--cor-borda-leve); padding-bottom: 0.5rem; }
+    .info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem 1rem; }
+    .info-item label { font-size: 0.8em; color: var(--cor-texto-secundario); display: block; margin-bottom: 0.1rem; }
+    .info-item span { font-weight: 500; }
+    .info-item.full-width { grid-column: 1 / -1; }
+    .highlight-box { padding: 0.75rem; border-radius: 6px; background-color: var(--cor-fundo); border: 1px solid var(--cor-borda); }
+    .highlight-box.positive { border-left: 4px solid #16a34a; } /* Verde Sucesso */
+    .highlight-box.negative { border-left: 4px solid #dc2626; } /* Vermelho Erro */
+    .history-list { list-style: none; padding: 0; margin: 0; }
+    .history-list li { display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid var(--cor-borda-leve); font-size: 0.9em; }
+    .history-list li:last-child { border-bottom: none; }
+    .drawer-footer { padding: 1rem 1.5rem; border-top: 1px solid var(--cor-borda); display: flex; gap: 0.75rem; flex-shrink: 0; }
+    /* Estilo para tornar as linhas da tabela clicáveis */
+    #detalhes tbody tr.lancamento-row { cursor: pointer; }
+    #detalhes tbody tr.lancamento-row:hover { background-color: var(--cor-fundo-hover); }
+</style>
+{% endblock %}
 {% block content %}
     <header class="page-header">
         <h1>
@@ -92,6 +134,30 @@
                     </ul>
                 </details>
             </form>
+            <form method="GET" action="{{ url_for('gerar_remessa_bancaria') }}">
+    
+    <!-- Campos ocultos para passar os filtros atuais para a nova rota -->
+    <input type="hidden" name="data_inicio" value="{{ request.args.get('data_inicio', '') }}">
+    <input type="hidden" name="data_fim" value="{{ request.args.get('data_fim', '') }}">
+    <input type="hidden" name="profissional_id" value="{{ request.args.get('profissional_id', '') }}">
+    
+    <button type="submit" class="btn-primary">
+        <i data-lucide="download-cloud"></i>
+        <span>Gerar Remessa</span>
+    </button>
+</form>
+<form method="GET" action="{{ url_for('exportar_conta_azul') }}">
+    
+    <!-- Campos ocultos para passar os filtros atuais -->
+    <input type="hidden" name="data_inicio" value="{{ request.args.get('data_inicio', '') }}">
+    <input type="hidden" name="data_fim" value="{{ request.args.get('data_fim', '') }}">
+    <input type="hidden" name="profissional_id" value="{{ request.args.get('profissional_id', '') }}">
+    
+    <button type="submit" class="btn-secondary outline">
+        <i data-lucide="sheet"></i>
+        <span>Exportar (Conta Azul)</span>
+    </button>
+</form>
             <a href="{{ url_for('relatorios_page') }}" role="button" class="outline">
                 <i data-lucide="file-text"></i>
                 <span>Relatórios</span>
@@ -117,6 +183,14 @@
         <h2>R$ {{ "%.2f"|format(kpis.Recusado.valor)|replace('.', ',') }}</h2>
         <p class="text-secondary">{{ kpis.Recusado.count }} Lançamento(s)</p>
         <i data-lucide="x-octagon" class="card-icon"></i>
+    </article>
+    <article class="stat-card is-adjustment">
+    <h5>Ajustes (Bônus/Descontos)</h5>
+    <h2 class="{% if kpis.Ajustes.valor > 0 %}text-success{% elif kpis.Ajustes.valor < 0 %}text-danger{% endif %}">
+        R$ {{ "%.2f"|format(kpis.Ajustes.valor)|replace('.', ',') }}
+    </h2>
+    <p class="text-secondary">{{ kpis.Ajustes.count }} Profissional(is) com ajustes</p>
+    <i data-lucide="wrench" class="card-icon"></i>
     </article>
 </div>
 
@@ -159,7 +233,8 @@
                             </thead>
                             <tbody>
     {% for lancamento in pagination.items %}
-        <tr class="lancamento-status-{{ lancamento.status_aprovacao|lower }}">
+        <tr class="lancamento-row" data-lancamento-id="{{ lancamento.id }}">
+
             <td>
                 {% if lancamento.status_aprovacao in ['Pendente', 'Aprovado'] %}
                     <input type="checkbox" name="lancamento_ids" value="{{ lancamento.id }}" class="row-checkbox">
@@ -255,26 +330,39 @@
             <div id="resumo" class="tab-content">
                 <div class="table-container">
                     <table>
-                        <thead>
-                            <tr>
-                                <th>Profissional</th>
-                                <th style="text-align: center;">Lançamentos Aprovados</th>
-                                <th style="text-align: right;">Valor Total a Pagar</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for profissional, total_a_pagar, qtde_lancamentos in resumo_pagamentos %}
-                            <tr>
-                                <td>{{ profissional }}</td>
-                                <td style="text-align: center;">{{ qtde_lancamentos }}</td>
-                                <td style="text-align: right;">R$ {{ "%.2f"|format(total_a_pagar|float)|replace('.', ',') }}</td>
-                            </tr>
-                            {% else %}
-                            <tr>
-                                <td colspan="3" style="text-align: center; padding: 2rem;">Nenhum lançamento aprovado para pagamento encontrado.</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
+                       <thead>
+    <tr>
+        <th>Profissional</th>
+        <th style="text-align: center;">Lanç. Aprovados</th>
+        <th style="text-align: right;">Valor Repasses (R$)</th>
+        <!-- Novas Colunas -->
+        <th style="text-align: right;">Ajustes (R$)</th>
+        <th style="text-align: right;">Valor Final (R$)</th>
+    </tr>
+</thead>
+<tbody>
+    <!-- O loop agora usa a nova estrutura de dados 'item' -->
+    {% for item in resumo_pagamentos %}
+    <tr>
+        <td>{{ item.profissional }}</td>
+        <td style="text-align: center;">{{ item.qtde_lancamentos }}</td>
+        <td style="text-align: right;">{{ "%.2f"|format(item.total_repasse|float)|replace('.', ',') }}</td>
+        <!-- Novos Dados -->
+        <td style="text-align: right;" class="{% if item.total_ajustes > 0 %}text-success{% elif item.total_ajustes < 0 %}text-danger{% endif %}">
+            {{ "%.2f"|format(item.total_ajustes|float)|replace('.', ',') }}
+        </td>
+        <td style="text-align: right; font-weight: 600;">
+            R$ {{ "%.2f"|format(item.valor_final|float)|replace('.', ',') }}
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <!-- O colspan agora é 5 para abranger as novas colunas -->
+        <td colspan="5" style="text-align: center; padding: 2rem;">Nenhum lançamento aprovado para pagamento encontrado.</td>
+    </tr>
+    {% endfor %}
+</tbody>
+
                         <tfoot>
                             <tr class="table-footer-summary">
                                 <td colspan="2" style="text-align: right;"><strong>Total Geral Aprovado (nos filtros):</strong></td>
@@ -308,27 +396,35 @@
         </form>
     </div>
 </div>
+<div id="details-drawer-overlay" class="details-drawer-overlay"></div>
+<aside id="details-drawer" class="details-drawer">
+    <header class="drawer-header">
+        <h4>Detalhes do Lançamento</h4>
+        <button id="drawer-close-btn" class="drawer-close-btn" aria-label="Fechar">×</button>
+    </header>
+    <div class="drawer-body">
+        <div id="drawer-content-placeholder"><p>A carregar detalhes...</p></div>
+    </div>
+    <footer id="drawer-footer" class="drawer-footer"></footer>
+</aside>
     {% endblock %}
 
 {% block scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    
     /**
      * =========================================================================
      * SEÇÃO 1: LÓGICA DAS ABAS (TABS)
      * =========================================================================
-     * Controla a troca de visualização entre "Histórico" e "Resumo".
      */
     const tabButtons = document.querySelectorAll('.tab-button');
     const tabContents = document.querySelectorAll('.tab-content');
 
     tabButtons.forEach(button => {
         button.addEventListener('click', () => {
-            // Remove a classe 'active' de todos os botões e conteúdos
             tabButtons.forEach(btn => btn.classList.remove('active'));
             tabContents.forEach(content => content.classList.remove('active'));
-
-            // Adiciona a classe 'active' ao botão clicado e ao seu conteúdo correspondente
             button.classList.add('active');
             const targetContent = document.querySelector(button.dataset.target);
             if (targetContent) {
@@ -341,60 +437,44 @@ document.addEventListener('DOMContentLoaded', function () {
      * =========================================================================
      * SEÇÃO 2: LÓGICA DE AÇÕES EM MASSA (BULK ACTIONS)
      * =========================================================================
-     * Controla a seleção de checkboxes e a ativação dos botões de ação em massa.
      */
     const selectAllCheckbox = document.getElementById('select-all');
     const rowCheckboxes = document.querySelectorAll('.row-checkbox');
     const bulkActionButtons = document.querySelectorAll('.bulk-action-btn');
 
-    // Função para atualizar o estado (ativado/desativado) dos botões de ação em massa
     function updateBulkActionsState() {
+        if (!bulkActionButtons.length) return;
         const checkedCount = document.querySelectorAll('.row-checkbox:checked').length;
         bulkActionButtons.forEach(btn => {
             btn.disabled = (checkedCount === 0);
         });
     }
 
-    // Evento para o checkbox "Selecionar Todos"
     if (selectAllCheckbox) {
         selectAllCheckbox.addEventListener('change', function() {
-            rowCheckboxes.forEach(checkbox => {
-                checkbox.checked = this.checked;
-            });
+            rowCheckboxes.forEach(checkbox => { checkbox.checked = this.checked; });
             updateBulkActionsState();
         });
     }
 
-    // Evento para cada checkbox de linha individual
     rowCheckboxes.forEach(checkbox => {
         checkbox.addEventListener('change', () => {
-            // Se um checkbox for desmarcado, o "Selecionar Todos" também deve ser desmarcado
             if (!checkbox.checked) {
                 selectAllCheckbox.checked = false;
             } else {
-                // Verifica se todos os checkboxes estão marcados para marcar o "Selecionar Todos"
                 const allChecked = Array.from(rowCheckboxes).every(c => c.checked);
-                if (allChecked) {
-                    selectAllCheckbox.checked = true;
-                }
+                if (allChecked) { selectAllCheckbox.checked = true; }
             }
             updateBulkActionsState();
         });
     });
-
-    // Garante que os botões comecem desativados ao carregar a página
     updateBulkActionsState();
-
 
     /**
      * =========================================================================
      * SEÇÃO 3: LÓGICA DE AÇÕES INDIVIDUAIS E MODAIS
      * =========================================================================
-     * Controla os cliques nos botões de ação de cada linha (Aprovar, Recusar, etc.)
-     * e o comportamento de fechar modais.
      */
-    
-    // Função global para fazer requisições fetch para o backend
     window.fetchAction = function(url, options = {}) {
         options.method = options.method || 'POST';
         options.headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
@@ -409,7 +489,8 @@ document.addEventListener('DOMContentLoaded', function () {
             }))
             .then(data => {
                 if (data.success) {
-                    alert(data.message || 'Ação realizada com sucesso!');
+                    // AÇÃO CORRIGIDA: A linha abaixo garante que a página
+                    // seja recarregada após qualquer ação bem-sucedida.
                     location.reload();
                 } else {
                     alert(data.message || 'A ação falhou.');
@@ -421,48 +502,113 @@ document.addEventListener('DOMContentLoaded', function () {
             });
     };
 
-    // Listener de cliques centralizado para os botões de ação
     document.addEventListener('click', function (event) {
         const btn = event.target.closest('button[data-lancamento-id]');
         if (btn) {
             const id = btn.dataset.lancamentoId;
-            // Ações individuais (Recusar, Aprovar, etc.)
             if (btn.classList.contains('btn-recusar')) {
-                if (confirm('Deseja realmente recusar este lançamento?')) {
-                    fetchAction(`/lancamento/recusar/${id}`);
-                }
+                if (confirm('Deseja realmente recusar este lançamento?')) fetchAction(`/lancamento/recusar/${id}`);
             } else if (btn.classList.contains('btn-aprovar')) {
-                if (confirm('Deseja aprovar este lançamento?')) {
-                    fetchAction(`/lancamento/aprovar/${id}`);
-                }
+                if (confirm('Deseja aprovar este lançamento?')) fetchAction(`/lancamento/aprovar/${id}`);
             } else if (btn.classList.contains('btn-marcar-pago')) {
-                if (confirm('Deseja marcar como pago?')) {
-                    fetchAction(`/lancamento/marcar_pago/${id}`);
-                }
+                if (confirm('Deseja marcar como pago?')) fetchAction(`/lancamento/marcar_pago/${id}`);
             } else if (btn.classList.contains('btn-reverter')) {
-                if (confirm('Deseja reverter o pagamento?')) {
-                    fetchAction(`/lancamento/marcar_nao_pago/${id}`);
-                }
+                if (confirm('Deseja reverter o pagamento?')) fetchAction(`/lancamento/marcar_nao_pago/${id}`);
             } else if (btn.classList.contains('btn-cancelar-aprovacao')) {
                 const justificativa = prompt('Digite a justificativa para o cancelamento:');
                 if (justificativa && justificativa.trim() !== '') {
-                    fetchAction(`/lancamento/cancelar_aprovacao/${id}`, {
-                        body: JSON.stringify({ justificativa: justificativa })
-                    });
+                    fetchAction(`/lancamento/cancelar_aprovacao/${id}`, { body: JSON.stringify({ justificativa: justificativa }) });
                 }
             }
         }
         
-        // Listener para fechar modais
         const closeBtn = event.target.closest('.close-modal-btn');
         const isOverlayClick = event.target.classList.contains('modal-overlay');
         if (closeBtn || isOverlayClick) {
             const modal = event.target.closest('.modal-overlay');
-            if (modal) {
-                modal.classList.remove('is-visible');
-            }
+            if (modal) modal.classList.remove('is-visible');
         }
     });
+
+    /**
+     * =========================================================================
+     * SEÇÃO 4: LÓGICA DO PAINEL DE DETALHES RÁPIDOS
+     * =========================================================================
+     */
+    const drawerOverlay = document.getElementById('details-drawer-overlay');
+    const drawer = document.getElementById('details-drawer');
+    const drawerCloseBtn = document.getElementById('drawer-close-btn');
+    const drawerContent = document.getElementById('drawer-content-placeholder');
+    const drawerFooter = document.getElementById('drawer-footer');
+    const lancamentoRows = document.querySelectorAll('.lancamento-row');
+
+    function closeDrawer() {
+        drawer.classList.remove('is-visible');
+        drawerOverlay.classList.remove('is-visible');
+    }
+
+    async function openDrawer(lancamentoId) {
+        drawer.classList.add('is-visible');
+        drawerOverlay.classList.add('is-visible');
+        drawerContent.innerHTML = '<p>A carregar detalhes...</p>';
+        drawerFooter.innerHTML = '';
+
+        try {
+            const response = await fetch(`/lancamento/detalhes/${lancamentoId}`);
+            if (!response.ok) throw new Error('Falha na resposta da rede');
+            const data = await response.json();
+            if (data.success) {
+                renderDrawerContent(data);
+            } else {
+                drawerContent.innerHTML = `<p style="color: red;">Erro: ${data.message}</p>`;
+            }
+        } catch (error) {
+            console.error("Erro ao buscar detalhes:", error);
+            drawerContent.innerHTML = '<p style="color: red;">Não foi possível carregar os detalhes.</p>';
+        }
+    }
+    
+    function renderDrawerContent(data) {
+        const { lancamento, contrato, historico, ajustes } = data;
+
+        let contratoHtml = `<div class="info-item full-width highlight-box negative"><label>Contrato Associado</label><span>Nenhum contrato encontrado.</span></div>`;
+        if (contrato) {
+            const isMatch = parseFloat(contrato.valor) === parseFloat(lancamento.valor_unitario);
+            contratoHtml = `
+            <div class="info-item full-width highlight-box ${isMatch ? 'positive' : 'negative'}">
+                <label>Contrato Associado</label>
+                <span>Valor por unidade: <strong>R$ ${contrato.valor}</strong></span>
+                ${!isMatch ? `<small style="color: red;">Atenção: O valor lançado (R$ ${lancamento.valor_unitario}) diverge do contrato.</small>` : ''}
+            </div>`;
+        }
+
+        const historicoHtml = historico.length > 0 ? historico.map(h => `<li><span>${h.data} - ${h.status}</span><strong>R$ ${h.valor}</strong></li>`).join('') : '<li>Nenhum lançamento recente.</li>';
+        const ajustesHtml = ajustes.length > 0 ? ajustes.map(a => `<li><span>${a.tipo}: ${a.descricao}</span><strong style="color:${parseFloat(a.valor) > 0 ? 'green' : 'red'}">R$ ${a.valor}</strong></li>`).join('') : '<li>Nenhum ajuste no mês.</li>';
+
+        drawerContent.innerHTML = `
+            <div class="drawer-section"><h5>Lançamento #${lancamento.id}</h5><div class="info-grid"><div class="info-item"><label>Profissional</label><span>${lancamento.profissional}</span></div><div class="info-item"><label>Data</label><span>${lancamento.data}</span></div><div class="info-item full-width"><label>Serviço</label><span>${lancamento.servico} @ ${lancamento.operadora}</span></div><div class="info-item"><label>Quantidade</label><span>${lancamento.quantidade}</span></div><div class="info-item"><label>Valor Unitário</label><span>R$ ${lancamento.valor_unitario}</span></div><div class="info-item full-width"><label>Valor Total</label><h3>R$ ${lancamento.valor_total}</h3></div></div></div>
+            <div class="drawer-section">${contratoHtml}</div>
+            <div class="drawer-section"><h5>Histórico Recente</h5><ul class="history-list">${historicoHtml}</ul></div>
+            <div class="drawer-section"><h5>Ajustes no Mês</h5><ul class="history-list">${ajustesHtml}</ul></div>`;
+
+        if (lancamento.status === 'Pendente') {
+            drawerFooter.innerHTML = `<button class="btn-sm btn-success" onclick="if(confirm('Deseja aprovar este lançamento?')) fetchAction('/lancamento/aprovar/${lancamento.id}')">Aprovar</button><button class="btn-sm btn-danger" onclick="if(confirm('Tem a certeza?')) fetchAction('/lancamento/recusar/${lancamento.id}')">Recusar</button>`;
+        }
+    }
+
+    lancamentoRows.forEach(row => {
+        row.addEventListener('click', (event) => {
+            if (event.target.closest('button, input[type=checkbox], a')) {
+                return;
+            }
+            const lancamentoId = row.dataset.lancamentoId;
+            if (lancamentoId) openDrawer(lancamentoId);
+        });
+    });
+
+    if(drawerCloseBtn) drawerCloseBtn.addEventListener('click', closeDrawer);
+    if(drawerOverlay) drawerOverlay.addEventListener('click', closeDrawer);
+
 });
 </script>
 {% endblock %}
