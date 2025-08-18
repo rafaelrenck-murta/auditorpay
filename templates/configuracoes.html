@@ -1,0 +1,189 @@
+{% extends 'base.html' %}
+
+{% block title %}Configurações Gerais{% endblock %}
+
+{% block content %}
+<!-- Container principal para o conteúdo da página -->
+<div class="content-container">
+    
+    <!-- Título da Página -->
+    <div class="page-header">
+        <h1>Configurações Gerais do Sistema</h1>
+    </div>
+
+    <!-- O card principal que contém o formulário -->
+    <div class="content-card">
+        <div class="card-header">
+            <h3>Dados da Empresa e Remessa Bancária</h3>
+        </div>
+        
+        <div class="card-body">
+            <p class="card-description">
+                Preencha os dados abaixo. Eles serão utilizados para gerar relatórios e ficheiros de remessa bancária (CNAB).
+            </p>
+
+            <form method="POST" action="{{ url_for('configuracoes_page') }}">
+                
+                <!-- Secção: Dados da Empresa -->
+                <div class="form-section">
+                    <h4>Dados da Empresa</h4>
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label for="EMPRESA_NOME">Nome da Empresa</label>
+                            <input type="text" id="EMPRESA_NOME" name="EMPRESA_NOME" value="{{ valores.get('EMPRESA_NOME', '') }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="EMPRESA_CNPJ">CNPJ da Empresa</label>
+                            <input type="text" id="EMPRESA_CNPJ" name="EMPRESA_CNPJ" value="{{ valores.get('EMPRESA_CNPJ', '') }}">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Secção: Configurações do CNAB -->
+                <div class="form-section">
+                    <h4>Configurações da Remessa (CNAB)</h4>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="CNAB_BANCO_CODIGO">Código do Banco (ex: 237)</label>
+                            <input type="text" id="CNAB_BANCO_CODIGO" name="CNAB_BANCO_CODIGO" value="{{ valores.get('CNAB_BANCO_CODIGO', '') }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="CNAB_CODIGO_CONVENIO">Código do Convênio/Cedente</label>
+                            <input type="text" id="CNAB_CODIGO_CONVENIO" name="CNAB_CODIGO_CONVENIO" value="{{ valores.get('CNAB_CODIGO_CONVENIO', '') }}">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="CNAB_AGENCIA">Agência (sem DV)</label>
+                            <input type="text" id="CNAB_AGENCIA" name="CNAB_AGENCIA" value="{{ valores.get('CNAB_AGENCIA', '') }}">
+                        </div>
+                        <div class="form-group small">
+                            <label for="CNAB_AGENCIA_DV">Dígito da Agência</label>
+                            <input type="text" id="CNAB_AGENCIA_DV" name="CNAB_AGENCIA_DV" value="{{ valores.get('CNAB_AGENCIA_DV', '') }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="CNAB_CONTA">Conta (sem DV)</label>
+                            <input type="text" id="CNAB_CONTA" name="CNAB_CONTA" value="{{ valores.get('CNAB_CONTA', '') }}">
+                        </div>
+                        <div class="form-group small">
+                            <label for="CNAB_CONTA_DV">Dígito da Conta</label>
+                            <input type="text" id="CNAB_CONTA_DV" name="CNAB_CONTA_DV" value="{{ valores.get('CNAB_CONTA_DV', '') }}">
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-actions">
+                    <button type="submit" class="btn-primary">
+                        <i data-lucide="save"></i>
+                        <span>Salvar Configurações</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block page_css %}
+<style>
+    /* Estilos básicos para estruturar o formulário. 
+       Você pode mover isso para o seu style.css e adaptar para o seu design. */
+    .content-container {
+        padding: 1rem;
+    }
+    .page-header h1 {
+        font-size: 1.8rem;
+        font-weight: 600;
+        margin-bottom: 1.5rem;
+        color: var(--text-color-primary, #333); /* Usa variáveis de cor do seu tema */
+    }
+    .content-card {
+        background-color: var(--background-color-secondary, #fff);
+        border-radius: 8px;
+        border: 1px solid var(--border-color, #e0e0e0);
+        box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+    }
+    .card-header {
+        padding: 1rem 1.5rem;
+        border-bottom: 1px solid var(--border-color, #e0e0e0);
+    }
+    .card-header h3 {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 600;
+        color: var(--text-color-primary, #333);
+    }
+    .card-body {
+        padding: 1.5rem;
+    }
+    .card-description {
+        margin-bottom: 2rem;
+        color: var(--text-color-secondary, #666);
+    }
+    .form-section {
+        margin-bottom: 2rem;
+    }
+    .form-section h4 {
+        font-size: 1rem;
+        font-weight: 600;
+        margin-bottom: 1rem;
+        border-bottom: 1px solid var(--border-color, #e0e0e0);
+        padding-bottom: 0.5rem;
+        color: var(--text-color-primary, #333);
+    }
+    .form-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.5rem;
+        margin-bottom: 1rem;
+    }
+    .form-group {
+        flex: 1 1 200px; /* Flexbox para responsividade */
+        display: flex;
+        flex-direction: column;
+    }
+    .form-group.full-width {
+        flex-basis: 100%;
+    }
+    .form-group.small {
+        flex-grow: 0.5;
+    }
+    .form-group label {
+        margin-bottom: 0.5rem;
+        font-weight: 500;
+        font-size: 0.9rem;
+        color: var(--text-color-secondary, #666);
+    }
+    .form-group input[type="text"] {
+        padding: 0.75rem;
+        border: 1px solid var(--border-color, #ccc);
+        border-radius: 6px;
+        background-color: var(--background-color-primary, #f8f9fa);
+        color: var(--text-color-primary, #333);
+        width: 100%;
+        box-sizing: border-box;
+    }
+    .form-actions {
+        margin-top: 2rem;
+        padding-top: 1.5rem;
+        border-top: 1px solid var(--border-color, #e0e0e0);
+    }
+    .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.75rem 1.5rem;
+        border: none;
+        border-radius: 6px;
+        background-color: #0d6efd; /* Cor primária genérica */
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.2s;
+        font-size: 0.9rem;
+    }
+    .btn-primary:hover {
+        background-color: #0b5ed7;
+    }
+</style>
+{% endblock %}

@@ -13,6 +13,8 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/monthSelect/style.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/monthSelect/style.css">
     
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
     <script>
@@ -103,6 +105,9 @@
                                 {% if current_user.pode('ver_auditoria') %}
                                 <a href="{{ url_for('auditoria_page') }}" class="nav-item sub-item {% if request.endpoint == 'auditoria_page' %}active{% endif %}"><span>Trilha de Auditoria</span></a>
                                 {% endif %}
+                                {% if current_user.pode('acessar_tudo') %}
+        <a href="{{ url_for('configuracoes_page') }}" class="nav-item sub-item {% if request.endpoint == 'configuracoes_page' %}active{% endif %}"><span>Configurações</span></a>
+    {% endif %}
                             </div>
                         </details>
                     {% endif %}

@@ -32,6 +32,10 @@ from io import StringIO
 from sqlalchemy import func
 import csv
 import traceback
+import qrcode
+import base64
+from io import BytesIO
+import secrets
 load_dotenv()
 # LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
 LISTA_UFS = [
@@ -279,6 +283,17 @@ class Banco(db.Model):
 
     def __repr__(self):
         return f'<Banco {self.codigo} - {self.nome}>'
+class Configuracao(db.Model):
+    __tablename__ = 'configuracao'
+    
+    # Usamos a chave como chave primária, pois cada configuração será única.
+    chave = db.Column(db.String(100), primary_key=True)
+    
+    # O valor pode ser um texto mais longo.
+    valor = db.Column(db.String(500), nullable=True)
+
+    def __repr__(self):
+        return f'<Configuracao {self.chave}={self.valor}>'
 class Operadora(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     nome = db.Column(db.String(100), unique=True, nullable=False)
@@ -355,6 +370,27 @@ class ContratoOperadora(db.Model):
 
     def __repr__(self):
         return f'<ContratoOperadora {self.id}>'
+class ExtratoAutenticacao(db.Model):
+    __tablename__ = 'extrato_autenticacao'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    # O token único e seguro que irá para a URL do QR Code
+    token = db.Column(db.String(64), unique=True, nullable=False, default=lambda: secrets.token_urlsafe(32))
+    
+    # Dados principais do extrato para validação
+    id_user = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    data_inicio_str = db.Column(db.String(10), nullable=False) # Guardamos como "AAAA-MM-DD"
+    data_fim_str = db.Column(db.String(10), nullable=False)   # Guardamos como "AAAA-MM-DD"
+    valor_final_str = db.Column(db.String(50), nullable=False) # Guardamos como "1234.56"
+    
+    # Data em que o extrato foi gerado
+    data_geracao = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    
+    # Relacionamento para aceder facilmente aos dados do utilizador
+    user = db.relationship('User')
+
+    def __repr__(self):
+        return f'<ExtratoAutenticacao {self.token}>'
 class Ajuste(db.Model):
     __tablename__ = 'ajuste'
     
@@ -801,6 +837,13 @@ def format_cnab(value, length, fill_char=' ', align='left', is_numeric=False):
         return value_str.ljust(length, fill_char)[:length]
     else:
         return value_str.rjust(length, fill_char)[:length]
+@app.route('/validar/extrato/<string:token>')
+def validar_extrato_page(token):
+    # Procura pelo token no banco de dados
+    registro = ExtratoAutenticacao.query.filter_by(token=token).first()
+    
+    # Renderiza a página de validação, passando o resultado
+    return render_template('validacao_extrato.html', registro=registro)
 @app.route('/')
 @login_required
 def homepage():
@@ -2756,6 +2799,8 @@ def _gerar_dados_extrato(profissional_id, data_inicio_str, data_fim_str):
 # -----------------------------------------------------------------------------
 # ROTA 1: GERAR PDF DE UM ÚNICO EXTRATO PROFISSIONAL
 # -----------------------------------------------------------------------------
+# Substitua a sua função extrato_profissional_pdf por esta versão corrigida
+
 @app.route('/relatorios/extrato_profissional')
 @login_required
 def extrato_profissional_pdf():
@@ -2769,37 +2814,68 @@ def extrato_profissional_pdf():
             return redirect(url_for('relatorios_page'))
 
         if not current_user.pode('acessar_financeiro') and profissional_id != current_user.id:
-            abort(403) # Acesso Proibido
+            abort(403)
 
-        # Chama a função auxiliar para buscar os dados
         dados_extrato = _gerar_dados_extrato(profissional_id, data_inicio_str, data_fim_str)
 
         if not dados_extrato:
             flash("Nenhum dado encontrado para este profissional no período selecionado.", "warning")
             return redirect(url_for('relatorios_page'))
 
+        # --- LÓGICA DE QR CODE CORRIGIDA E MAIS ROBUSTA ---
+
+        # 1. Prepara os dados para o registo, tratando os casos de data nula
+        inicio_para_db = data_inicio_str if data_inicio_str is not None else "Geral"
+        fim_para_db = data_fim_str if data_fim_str is not None else "Geral"
+
+        # 2. Prepara o objeto de autenticação, mas NÃO o salva ainda
+        novo_registro_auth = ExtratoAutenticacao(
+            id_user=profissional_id,
+            data_inicio_str=inicio_para_db,
+            data_fim_str=fim_para_db,
+            valor_final_str=f"{dados_extrato['valor_final']:.2f}"
+        )
+        # Adiciona à sessão para que o token seja gerado, mas não comita
+        db.session.add(novo_registro_auth)
+        db.session.flush() # 'flush' atribui o token sem gravar permanentemente
+
+        # 3. Gera a URL de validação com o token
+        url_validacao = url_for('validar_extrato_page', token=novo_registro_auth.token, _external=True)
+
+        # 4. Cria a imagem do QR Code em memória
+        qr_img = qrcode.make(url_validacao)
+        buffered = BytesIO()
+        qr_img.save(buffered, format="PNG")
+        qr_code_image_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
+
+        # --- FIM DA LÓGICA DO QR CODE ---
+
         logo_path = pathlib.Path(current_app.root_path) / 'static' / 'img' / 'sua_logo.png'
         logo_uri = logo_path.as_uri() if logo_path.exists() else ''
 
-        # Renderiza o template HTML com os dados
         html_para_pdf = render_template('extrato_profissional_pdf.html',
                                         **dados_extrato,
                                         data_inicio=data_inicio_str or "Início",
                                         data_fim=data_fim_str or "Fim",
                                         data_hoje=datetime.now().strftime('%d/%m/%Y'),
-                                        logo_path=logo_uri)
+                                        logo_path=logo_uri,
+                                        qr_code_image_base64=qr_code_image_base64)
         
-        # Gera o PDF e envia como resposta
         pdf_bytes = HTML(string=html_para_pdf).write_pdf()
+        
+        # 5. AGORA SIM, com o PDF gerado com sucesso, comitamos o registo no banco
+        db.session.commit()
+
         nome_ficheiro = f"Extrato_{dados_extrato['profissional'].nome_completo.replace(' ', '_')}_{datetime.now().strftime('%Y-%m-%d')}.pdf"
         
         return Response(pdf_bytes, mimetype="application/pdf", headers={"Content-Disposition": f"inline; filename={nome_ficheiro}"})
 
     except Exception as e:
+        db.session.rollback() # Desfaz qualquer alteração no banco se ocorrer um erro
         print(f"ERRO ao gerar extrato PDF: {e}")
+        traceback.print_exc()
         flash("Ocorreu um erro inesperado ao gerar o extrato em PDF.", "danger")
         return redirect(url_for('relatorios_page'))
-
 
 # -----------------------------------------------------------------------------
 # ROTA 2: GERAR ARQUIVO ZIP COM EXTRATOS EM LOTE
@@ -2814,12 +2890,10 @@ def extratos_lote_zip():
         data_inicio_str = request.args.get('data_inicio')
         data_fim_str = request.args.get('data_fim')
 
-        # Converte datas para usar nos filtros
         data_inicio, data_fim = None, None
         if data_inicio_str: data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
         if data_fim_str: data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
 
-        # Identifica todos os profissionais que tiveram movimentação no período filtrado
         query_lanc = Lancamento.query.filter(Lancamento.status_aprovacao.in_(['Pendente', 'Aprovado', 'Pago'])).with_entities(Lancamento.id_user).distinct()
         query_ajust = Ajuste.query.with_entities(Ajuste.id_user).distinct()
         
@@ -2838,35 +2912,64 @@ def extratos_lote_zip():
             flash("Nenhum profissional com movimentações encontrado para os filtros selecionados.", "warning")
             return redirect(url_for('relatorios_page'))
 
-        # Prepara o arquivo ZIP em memória
         memoria_zip = BytesIO()
         with zipfile.ZipFile(memoria_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
             logo_path = pathlib.Path(current_app.root_path) / 'static' / 'img' / 'sua_logo.png'
             logo_uri = logo_path.as_uri() if logo_path.exists() else ''
             
-            # Gera um extrato para cada profissional encontrado
+            # Pega a URL base da variável de ambiente
+            BASE_URL = os.getenv('PUBLIC_URL', 'http://localhost:5000')
+
             for user_id in todos_user_ids:
                 dados_extrato = _gerar_dados_extrato(user_id, data_inicio_str, data_fim_str)
                 if not dados_extrato: continue
+
+                # --- INÍCIO DA LÓGICA DE QR CODE ADICIONADA AQUI ---
+                inicio_para_db = data_inicio_str if data_inicio_str is not None else "Geral"
+                fim_para_db = data_fim_str if data_fim_str is not None else "Geral"
+
+                novo_registro_auth = ExtratoAutenticacao(
+                    id_user=user_id,
+                    data_inicio_str=inicio_para_db,
+                    data_fim_str=fim_para_db,
+                    valor_final_str=f"{dados_extrato['valor_final']:.2f}"
+                )
+                db.session.add(novo_registro_auth)
+                db.session.flush()
+
+                url_validacao = f"{BASE_URL}{url_for('validar_extrato_page', token=novo_registro_auth.token)}"
+                
+                qr_img = qrcode.make(url_validacao)
+                buffered = BytesIO()
+                qr_img.save(buffered, format="PNG")
+                qr_code_image_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
+                # --- FIM DA LÓGICA DE QR CODE ---
 
                 html_para_pdf = render_template('extrato_profissional_pdf.html',
                                                 **dados_extrato,
                                                 data_inicio=data_inicio_str or "Início",
                                                 data_fim=data_fim_str or "Fim",
                                                 data_hoje=datetime.now().strftime('%d/%m/%Y'),
-                                                logo_path=logo_uri)
+                                                logo_path=logo_uri,
+                                                qr_code_image_base64=qr_code_image_base64) # <-- Variável do QR Code agora é passada
                 
                 pdf_bytes = HTML(string=html_para_pdf).write_pdf()
                 nome_ficheiro = f"Extrato_{dados_extrato['profissional'].nome_completo.replace(' ', '_')}.pdf"
                 zf.writestr(nome_ficheiro, pdf_bytes)
 
+            # Comita todos os novos registos de autenticação no banco de uma só vez
+            db.session.commit()
+
         memoria_zip.seek(0)
         return send_file(memoria_zip, mimetype='application/zip', as_attachment=True, download_name=f'Extratos_Lote_{datetime.now().strftime("%Y-%m-%d")}.zip')
 
     except Exception as e:
+        db.session.rollback() # Desfaz as alterações no banco em caso de erro
         print(f"ERRO ao gerar ZIP de extratos: {e}")
+        traceback.print_exc()
         flash("Ocorreu um erro inesperado ao gerar o ficheiro ZIP.", "danger")
         return redirect(url_for('relatorios_page'))
+
 @app.route('/api/chat', methods=['POST'])
 @login_required
 def processar_chat():
@@ -3116,18 +3219,28 @@ def gerar_remessa_bancaria():
         
         # --- 2. MONTAGEM MANUAL DO FICHEIRO CNAB 240 (BRADESCO) ---
         
+         # --- INÍCIO DO NOVO BLOCO ---
+        # Busca todas as configurações de uma só vez para otimizar
+        configs_db = Configuracao.query.all()
+        configs = {c.chave: c.valor for c in configs_db}
+
+        # Monta o dicionário dinamicamente
         dados_empresa = {
-            'cnpj': "12345678000199",
-            'nome': "Murta Consultoria Gestao e Auditoria",
-            'agencia': "1234", 'agencia_dv': "5",
-            'conta': "567890", 'conta_dv': "1",
-            'codigo_convenio': "CONVENIO12345678901234567890"
+            'cnpj': configs.get('EMPRESA_CNPJ', ''),
+            'nome': configs.get('EMPRESA_NOME', ''),
+            'banco_codigo': configs.get('CNAB_BANCO_CODIGO', '237'), # Exemplo com valor padrão
+            'agencia': configs.get('CNAB_AGENCIA', ''),
+            'agencia_dv': configs.get('CNAB_AGENCIA_DV', ''),
+            'conta': configs.get('CNAB_CONTA', ''),
+            'conta_dv': configs.get('CNAB_CONTA_DV', ''),
+            'codigo_convenio': configs.get('CNAB_CODIGO_CONVENIO', '')
         }
         
         data_geracao = datetime.now()
         sequencial_arquivo = 1
 
         header_arquivo = []
+        header_arquivo.append(format_cnab(dados_empresa['banco_codigo'], 3, is_numeric=True))
         header_arquivo.append(format_cnab("237", 3, is_numeric=True))
         header_arquivo.append(format_cnab("0000", 4, is_numeric=True))
         header_arquivo.append(format_cnab("0", 1, is_numeric=True))
@@ -3492,5 +3605,115 @@ def gerar_demonstrativo():
         print("="*30)
         flash("Ocorreu um erro ao gerar o demonstrativo. Verifique os logs do servidor.", "danger")
         return redirect(url_for('relatorios_page'))
+@app.route('/configuracoes', methods=['GET', 'POST'])
+@login_required
+def configuracoes_page():
+    # Garante que apenas administradores possam aceder
+    if not current_user.pode('acessar_tudo'):
+        flash("Você não tem permissão para acessar esta página.", "danger")
+        return redirect(url_for('homepage'))
+
+    # Lista de chaves de configuração que o sistema vai gerir.
+    # É fácil adicionar novas chaves aqui no futuro.
+    CHAVES_CONFIG = [
+        'EMPRESA_NOME', 'EMPRESA_CNPJ', 'CNAB_BANCO_CODIGO', 'CNAB_AGENCIA',
+        'CNAB_AGENCIA_DV', 'CNAB_CONTA', 'CNAB_CONTA_DV', 'CNAB_CODIGO_CONVENIO'
+    ]
+
+    if request.method == 'POST':
+        try:
+            for chave in CHAVES_CONFIG:
+                # Procura pela configuração no banco
+                config = Configuracao.query.get(chave)
+                
+                # Se não existir, cria uma nova
+                if not config:
+                    config = Configuracao(chave=chave)
+                    db.session.add(config)
+                
+                # Atualiza o valor com o que veio do formulário
+                config.valor = request.form.get(chave)
+            
+            db.session.commit()
+            registrar_log('ATUALIZACAO_CONFIGS', 'Atualizou as configurações gerais do sistema.')
+            flash('Configurações salvas com sucesso!', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Ocorreu um erro ao salvar as configurações: {e}', 'danger')
+        
+        return redirect(url_for('configuracoes_page'))
+
+    # Se o método for GET, busca os valores atuais para exibir na página
+    configs_atuais = Configuracao.query.filter(Configuracao.chave.in_(CHAVES_CONFIG)).all()
+    # Converte a lista de objetos para um dicionário para fácil acesso no template
+    valores = {config.chave: config.valor for config in configs_atuais}
+
+    return render_template('configuracoes.html', valores=valores, chaves=CHAVES_CONFIG)
+@app.route('/api/adicionar_ajuste_rapido', methods=['POST'])
+@login_required
+def api_adicionar_ajuste_rapido():
+    # 1. Garante que o utilizador tem permissão para aceder à área financeira
+    if not current_user.pode('acessar_financeiro'):
+        return jsonify({'success': False, 'message': 'Permissão negada.'}), 403
+
+    # 2. Pega os dados enviados em formato JSON
+    data = request.get_json()
+    if not data:
+        return jsonify({'success': False, 'message': 'Dados não fornecidos.'}), 400
+
+    # 3. Extrai e valida os campos necessários
+    id_user = data.get('id_user')
+    valor_str = data.get('valor')
+    tipo = data.get('tipo')
+    descricao = data.get('descricao')
+    competencia_str = data.get('competencia') # Formato esperado: 'AAAA-MM'
+
+    if not all([id_user, valor_str, tipo, descricao, competencia_str]):
+        return jsonify({'success': False, 'message': 'Todos os campos são obrigatórios.'}), 400
+
+    try:
+        # 4. Converte os valores para os tipos corretos
+        valor = Decimal(valor_str)
+        data_competencia_obj = datetime.strptime(competencia_str, '%Y-%m').date()
+
+        # 5. Cria e salva o novo ajuste no banco de dados
+        novo_ajuste = Ajuste(
+            id_user=id_user,
+            valor=valor,
+            tipo=tipo,
+            descricao=descricao,
+            data_competencia=data_competencia_obj,
+            # O campo data_lancamento já tem um valor padrão (default) no modelo
+        )
+        db.session.add(novo_ajuste)
+        
+        # Registra a ação na trilha de auditoria
+        user_afetado = User.query.get(id_user)
+        detalhes_log = f"Adicionou ajuste rápido de R$ {valor:.2f} ({tipo}) para '{user_afetado.nome_completo}'."
+        registrar_log('AJUSTE_RAPIDO_CRIADO', detalhes_log)
+        
+        db.session.commit()
+
+        # 6. Retorna uma resposta de sucesso
+        return jsonify({
+            'success': True, 
+            'message': 'Ajuste adicionado com sucesso!',
+            'ajuste': {
+                'profissional': user_afetado.nome_completo,
+                'valor': f'{valor:.2f}',
+                'tipo': tipo
+            }
+        })
+
+    except ValueError:
+        # Erro na conversão de número ou data
+        return jsonify({'success': False, 'message': 'Formato de valor ou data inválido.'}), 400
+    except Exception as e:
+        # Erro genérico do banco de dados
+        db.session.rollback()
+        print(f"ERRO na API de ajuste rápido: {e}")
+        traceback.print_exc()
+        return jsonify({'success': False, 'message': 'Ocorreu um erro interno no servidor.'}), 500
+
 if __name__ == '__main__':
     app.run(debug=True)

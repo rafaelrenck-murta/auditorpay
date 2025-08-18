@@ -9,8 +9,10 @@ RUN apt-get update && apt-get install -y \
     build-essential \
     libpango-1.0-0 \
     libcairo2 \
-    libgdk-pixbuf2.0-0 \
+    libgdk-pixbuf-xlib-2.0-0 \
     libpangoft2-1.0-0 \
+    libpng-dev \
+    libjpeg-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Copia o ficheiro de dependências
