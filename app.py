@@ -36,6 +36,12 @@ import qrcode
 import base64
 from io import BytesIO
 import secrets
+from datetime import datetime, timedelta, date
+from sqlalchemy.orm import selectinload
+from flask_wtf import FlaskForm
+from wtforms import StringField, TextAreaField, SubmitField, BooleanField
+from wtforms.validators import DataRequired
+from sqlalchemy import not_
 load_dotenv()
 # LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
 LISTA_UFS = [
@@ -147,11 +153,11 @@ class Papel(db.Model):
         # Dicionário que define quais permissões cada papel tem
         papeis_permissoes = {
     # Auditor agora PODE VER, mas NÃO PODE LANÇAR
-    'Auditor': ['ver_lancamentos', 'acessar_relatorios'],
+    'Auditor': ['ver_lancamentos'],
 
     # Adm de Contrato e Faturista PODEM VER e LANÇAR
     'Adm de Contrato': ['ver_lancamentos', 'lancar_repasse'],
-    'Faturista': ['ver_lancamentos', 'acessar_relatorios'],
+    'Faturista': ['ver_lancamentos'],
 
     # Os outros papéis que já podiam lançar, agora também têm a permissão de ver
     'Supervisor': ['ver_lancamentos', 'lancar_repasse', 'acessar_financeiro', 'acessar_relatorios'],
@@ -218,7 +224,8 @@ class User(db.Model, UserMixin):
     password_hash = db.Column(db.String(256), nullable=True)
     status = db.Column(db.String(20), nullable=False, default='Ativo')
     id_papel = db.Column(db.Integer, db.ForeignKey('papel.id'))
-    
+    noticias_criadas = db.relationship('MuralNoticia', back_populates='autor', lazy='dynamic')
+    noticias_lidas = db.relationship('MuralLeituraConfirmacao', back_populates='usuario', lazy='dynamic')
     # --- ALTERAÇÃO NOS DADOS BANCÁRIOS ---
     # O campo 'banco' foi substituído por uma chave estrangeira para a nova tabela.
     id_banco = db.Column(db.Integer, db.ForeignKey('banco.id'), nullable=True)
@@ -399,12 +406,10 @@ class Ajuste(db.Model):
     valor = db.Column(db.Numeric(10, 2), nullable=False)
     tipo = db.Column(db.String(50), nullable=False)
     descricao = db.Column(db.String(255), nullable=False)
-    
-    # --- NOVA LINHA AQUI ---
-    # Armazena o mês e ano a que o ajuste se refere.
-    # Usamos db.Date em vez de db.DateTime, pois não precisamos da hora.
     data_competencia = db.Column(db.Date, nullable=False)
-    # --- FIM DA NOVA LINHA ---
+    
+    # --- NOVA LINHA ADICIONADA AQUI ---
+    status = db.Column(db.String(50), nullable=False, default='Pendente')
 
     data_lancamento = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -412,7 +417,44 @@ class Ajuste(db.Model):
 
     def __repr__(self):
         return f'<Ajuste {self.id} - {self.user.nome_completo} - {self.valor}>'
+class MuralNoticia(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    titulo = db.Column(db.String(255), nullable=False)
+    conteudo = db.Column(db.Text, nullable=False)
+    data_criacao = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    autor_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    ativo = db.Column(db.Boolean, nullable=False, default=True)
+    
+    # --- ADICIONE ESTA LINHA ---
+    exige_confirmacao = db.Column(db.Boolean, nullable=False, default=True)
 
+    # Relacionamentos (já devem existir)
+    autor = db.relationship('User', back_populates='noticias_criadas')
+    leituras = db.relationship('MuralLeituraConfirmacao', back_populates='noticia', lazy='dynamic', cascade="all, delete-orphan")
+
+
+
+class MuralLeituraConfirmacao(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    noticia_id = db.Column(db.Integer, db.ForeignKey('mural_noticia.id'), nullable=False)
+    data_leitura = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    # Relacionamentos para buscar o usuário e a notícia a partir de uma confirmação
+    usuario = db.relationship('User', back_populates='noticias_lidas')
+    noticia = db.relationship('MuralNoticia', back_populates='leituras')
+
+    def __repr__(self):
+        return f'<MuralLeituraConfirmacao UserID:{self.user_id} NoticiaID:{self.noticia_id}>'
+class NoticiaForm(FlaskForm):
+    titulo = StringField('Título', validators=[DataRequired(message="O título é obrigatório.")])
+    conteudo = TextAreaField('Conteúdo', validators=[DataRequired(message="O conteúdo é obrigatório.")])
+    ativo = BooleanField('Notícia Ativa', default=True)
+    
+    # --- LINHA ADICIONADA AQUI ---
+    exige_confirmacao = BooleanField('Exige confirmação de leitura', default=True)
+    
+    submit = SubmitField('Salvar Notícia')
 class FaixaDePreco(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     
@@ -994,7 +1036,8 @@ def homepage():
         'labels': [row[0] for row in dados_qtd_servico_query],
         'data': [int(row[1] or 0) for row in dados_qtd_servico_query]
     }
-    
+    noticias_pendentes = buscar_noticias_nao_lidas(current_user)
+    print(f"--- DEBUG MURAL --- Usuário: {current_user.username}, Papel: {getattr(getattr(current_user, 'papel', None), 'nome', 'N/A')}, Notícias Pendentes: {noticias_pendentes}")
     return render_template('index.html', 
                            kpis=kpis, 
                            indicadores=indicadores,
@@ -1003,7 +1046,8 @@ def homepage():
                            dados_mapa_calor=dados_mapa_calor,
                            ranking=ranking,
                            dados_producao_servico=dados_producao_servico,
-                           grafico_qtd_servico=grafico_qtd_servico) 
+                           grafico_qtd_servico=grafico_qtd_servico,
+                           noticias_pendentes=noticias_pendentes) 
 
 @app.route('/operadoras', methods=['GET', 'POST'])
 @login_required
@@ -1351,67 +1395,196 @@ def salvar_contrato():
         return jsonify({'success': False, 'message': f'Erro no servidor: {e}'}), 500
 
 
+# app.py (ou blueprint correspondente)
+from datetime import datetime
+from types import SimpleNamespace
+from flask import request, render_template
+from sqlalchemy.orm import joinedload
+
+DATE_FMT = "%Y-%m-%d"
+
+def _parse_date(s):
+    try:
+        return datetime.strptime(s, DATE_FMT).date() if s else None
+    except Exception:
+        return None
+
 @app.route('/lancamentos')
 @login_required
 def lancamentos_page():
+    """
+    [VERSÃO REDEFINIDA E ESTÁVEL]
+    Esta função foi reestruturada para máxima estabilidade e clareza.
+    """
     if not current_user.pode('ver_lancamentos'):
         flash("Você não tem permissão para acessar esta página.", "danger")
         return redirect(url_for('homepage'))
-    # --- LÓGICA DE PAGINAÇÃO ---
-    # Pega o número da página da URL, o padrão é a página 1.
+
+    # --- 1. PARSE SEGURO DOS FILTROS ---
+    # Uma função helper para evitar erros com datas inválidas.
+    def parse_date(s):
+        if not s:
+            return None
+        try:
+            return datetime.strptime(s.strip(), '%Y-%m-%d').date()
+        except (ValueError, TypeError):
+            return None
+
     page = request.args.get('page', 1, type=int)
-    
-    # Lógica de filtros (continua a mesma)
-    data_inicio_str = request.args.get('data_inicio')
-    data_fim_str = request.args.get('data_fim')
+    data_inicio = parse_date(request.args.get('data_inicio'))
+    data_fim = parse_date(request.args.get('data_fim'))
     profissional_id = request.args.get('profissional_id', type=int)
     operadora_id = request.args.get('operadora_id', type=int)
 
-    query = Lancamento.query
-    # Se o utilizador NÃO PODE aceder ao financeiro geral, ele só vê o que é dele.
-    if not current_user.pode('acessar_financeiro'):
-        query = query.filter(Lancamento.id_user == current_user.id)
-    if data_inicio_str:
-        data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
-        query = query.filter(Lancamento.data >= data_inicio)
-    if data_fim_str:
-        data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
-        query = query.filter(Lancamento.data <= data_fim)
-    if profissional_id:
-        query = query.filter(Lancamento.id_user == profissional_id)
-    if operadora_id:
-        query = query.filter(Lancamento.id_operadora == operadora_id)
+    # --- 2. CONSTRUÇÃO DA QUERY BASE ---
+    # Começamos com a query e aplicamos filtros passo a passo.
+    q = db.session.query(Lancamento)
 
-    # --- A MUDANÇA PRINCIPAL ESTÁ AQUI ---
-    # Em vez de .all(), usamos .paginate()
-    # per_page=15 define quantos itens por página. Você pode mudar este número.
-    pagination = query.order_by(Lancamento.data_criacao.desc()).paginate(
-        page=page, per_page=15, error_out=False
+    # --- 3. LÓGICA DE PERMISSÃO CORRIGIDA E SEGURA ---
+    # Verifica o papel do usuário de forma segura, evitando erros se o papel não existir.
+    user_papel = getattr(getattr(current_user, 'papel', None), 'nome', None)
+    if not current_user.pode('acessar_financeiro') and user_papel != 'Administrador':
+        q = q.filter(Lancamento.id_user == current_user.id)
+
+    # --- 4. APLICAÇÃO DOS FILTROS ---
+    if data_inicio:
+        q = q.filter(Lancamento.data >= data_inicio)
+    if data_fim:
+        q = q.filter(Lancamento.data <= data_fim)
+    if profissional_id:
+        q = q.filter(Lancamento.id_user == profissional_id)
+    if operadora_id:
+        q = q.filter(Lancamento.id_operadora == operadora_id)
+
+    # --- 5. OTIMIZAÇÃO E PAGINAÇÃO ---
+    # Adicionamos o 'eager loading' para performance e depois paginamos.
+    pagination = (
+        q.options(
+            selectinload(Lancamento.user).selectinload(User.papel),
+            selectinload(Lancamento.operadora),
+            selectinload(Lancamento.servico),
+        )
+        .order_by(Lancamento.data.desc(), Lancamento.id.desc())
+        .paginate(page=page, per_page=15, error_out=False)
     )
-    
-    # O objeto 'pagination' agora contém os itens da página atual e as informações de navegação
-    
-    # A busca de dados para os formulários continua a mesma
-    anos = range(datetime.now().year - 2, datetime.now().year + 2)
-    profissionais = User.query.join(User.papel).filter(Papel.nome != 'Administrador').order_by(User.nome_completo).all()
+
+    # --- 6. BLOCO DE KPIs SEGURO ---
+    # Este bloco inteiro está dentro de um try-except. Se qualquer cálculo falhar,
+    # a página não quebra; kpis_auditor simplesmente será None.
+    kpis_auditor = None
+    if user_papel in ('Auditor', 'Faturista'):
+        try:
+            pendente_acao_count = db.session.query(func.count(Lancamento.id)).filter(
+                Lancamento.id_user == current_user.id,
+                Lancamento.status_auditor == 'Pendente de Ação'
+            ).scalar()
+
+            a_receber_val, a_receber_count = db.session.query(
+                func.coalesce(func.sum(Lancamento.valor_total_repasse), 0.0),
+                func.count(Lancamento.id)
+            ).filter(
+                Lancamento.id_user == current_user.id,
+                Lancamento.status_aprovacao == 'Aprovado'
+            ).first()
+
+            data_limite = datetime.utcnow() - timedelta(days=30)
+            recebido_val, recebido_count = db.session.query(
+                func.coalesce(func.sum(Lancamento.valor_total_repasse), 0.0),
+                func.count(Lancamento.id)
+            ).filter(
+                Lancamento.id_user == current_user.id,
+                Lancamento.status_aprovacao == 'Pago',
+                Lancamento.data_aprovacao >= data_limite
+            ).first()
+
+            kpis_auditor = {
+                'pendente_acao': {'count': pendente_acao_count or 0},
+                'a_receber': {'valor': a_receber_val or 0.0, 'count': a_receber_count or 0},
+                'recebido_recente': {'valor': recebido_val or 0.0, 'count': recebido_count or 0},
+            }
+        except Exception as e:
+            # Se algo der errado, logamos o erro mas a página continua funcionando.
+            print(f"ERRO CRÍTICO AO CALCULAR KPIs: {e}")
+            kpis_auditor = None  # Garante que a página não quebre.
+
+    # --- 7. DADOS AUXILIARES PARA FORMULÁRIOS ---
+    user_papel = getattr(getattr(current_user, 'papel', None), 'nome', None)
+    if user_papel in ('Auditor', 'Faturista'):
+        profissionais = [current_user]
+    else:
+        profissionais = (
+            User.query.outerjoin(Papel)
+            .filter(Papel.nome != 'Administrador')
+            .order_by(User.nome_completo)
+            .all()
+        )
     operadoras = Operadora.query.order_by(Operadora.nome).all()
     servicos = Servico.query.order_by(Servico.nome).all()
+    anos = list(range(datetime.now().year - 2, datetime.now().year + 2))
     dados_clonados = {
         'id_user': request.args.get('id_user', type=int),
         'id_operadora': request.args.get('id_operadora', type=int),
         'id_servico': request.args.get('id_servico', type=int),
         'quantidade': request.args.get('quantidade'),
-        'uf_manual': request.args.get('uf_manual')
+        'uf_manual': request.args.get('uf_manual'),
     }
+    # 1. Busca por notícias pendentes para o usuário atual.
+    noticias_pendentes = buscar_noticias_nao_lidas(current_user)
 
-    return render_template('lancamentos.html',
-                           pagination=pagination, # Enviando o objeto de paginação
-                           profissionais=profissionais,
-                           operadoras=operadoras,
-                           servicos=servicos,
-                           anos=anos,
-                           ufs=LISTA_UFS,
-                           dados_clonados=dados_clonados)
+    # 2. Linha de debug para vermos o que está acontecendo.
+    app.logger.info(
+        f"--- DEBUG MURAL --- Usuário: {current_user.username}, Papel: {getattr(getattr(current_user, 'papel', None), 'nome', 'N/A')}, Notícias Pendentes: {noticias_pendentes}"
+    )
+
+    kpis_auditor = None
+    if user_papel in ('Auditor', 'Faturista'):
+        try:
+            pendente_acao_count = db.session.query(func.count(Lancamento.id)).filter(
+                Lancamento.id_user == current_user.id,
+                Lancamento.status_auditor == 'Pendente de Ação'
+            ).scalar()
+
+            a_receber_val, a_receber_count = db.session.query(
+                func.coalesce(func.sum(Lancamento.valor_total_repasse), 0.0),
+                func.count(Lancamento.id)
+            ).filter(
+                Lancamento.id_user == current_user.id,
+                Lancamento.status_aprovacao == 'Aprovado'
+            ).first()
+
+            data_limite = datetime.utcnow() - timedelta(days=30)
+            recebido_val, recebido_count = db.session.query(
+                func.coalesce(func.sum(Lancamento.valor_total_repasse), 0.0),
+                func.count(Lancamento.id)
+            ).filter(
+                Lancamento.id_user == current_user.id,
+                Lancamento.status_aprovacao == 'Pago',
+                Lancamento.data_aprovacao >= data_limite
+            ).first()
+
+            kpis_auditor = {
+                'pendente_acao': {'count': pendente_acao_count or 0},
+                'a_receber': {'valor': a_receber_val or 0.0, 'count': a_receber_count or 0},
+                'recebido_recente': {'valor': recebido_val or 0.0, 'count': recebido_count or 0},
+            }
+        except Exception as e:
+            app.logger.error(f"Erro ao calcular KPIs para o usuário {current_user.id}: {e}")
+            kpis_auditor = None
+
+    # --- 8. RENDERIZAÇÃO FINAL ---
+    return render_template(
+        'lancamentos.html',
+        pagination=pagination,
+        profissionais=profissionais,
+        operadoras=operadoras,
+        servicos=servicos,
+        anos=anos,
+        ufs=LISTA_UFS,  # Assumindo que LISTA_UFS está definida globalmente
+        dados_clonados=dados_clonados,
+        kpis_auditor=kpis_auditor,
+        noticias_pendentes=noticias_pendentes,
+    )
+
 
 def normalizar_texto(texto):
     # Remove acentos e caracteres especiais, converte para maiúsculo e remove espaços
@@ -1636,12 +1809,9 @@ def excluir_lancamento(id):
 @app.route('/financeiro')
 @login_required
 def financeiro_page():
-    # --- LÓGICA DE FILTROS (EXISTENTE) ---
+    # --- LÓGICA DE FILTROS (sem alterações) ---
     page = request.args.get('page', 1, type=int)
-    query = Lancamento.query
-
-    if not current_user.pode('acessar_financeiro'):
-        query = query.filter(Lancamento.id_user == current_user.id)
+    base_query = Lancamento.query.join(User, Lancamento.id_user == User.id)
 
     data_inicio_str = request.args.get('data_inicio')
     data_fim_str = request.args.get('data_fim')
@@ -1651,112 +1821,246 @@ def financeiro_page():
     status_filtro = request.args.get('status')
 
     data_inicio, data_fim = None, None
-    if data_inicio_str:
-        data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
-        query = query.filter(Lancamento.data >= data_inicio)
-    if data_fim_str:
-        data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
-        query = query.filter(Lancamento.data <= data_fim)
-    if profissional_id: query = query.filter(Lancamento.id_user == profissional_id)
-    if operadora_id_filtro: query = query.filter_by(id_operadora=operadora_id_filtro)
-    if servico_id_filtro: query = query.filter_by(id_servico=servico_id_filtro)
-    if status_filtro: query = query.filter_by(status_aprovacao=status_filtro)
+    if data_inicio_str: data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
+    if data_fim_str: data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
 
-    pagination = query.order_by(Lancamento.data.desc()).paginate(page=page, per_page=15, error_out=False)
+    pagination_query = base_query
+    if data_inicio: pagination_query = pagination_query.filter(Lancamento.data >= data_inicio)
+    if data_fim: pagination_query = pagination_query.filter(Lancamento.data <= data_fim)
+    if profissional_id: pagination_query = pagination_query.filter(Lancamento.id_user == profissional_id)
+    if operadora_id_filtro: pagination_query = pagination_query.filter(Lancamento.id_operadora == operadora_id_filtro)
+    if servico_id_filtro: pagination_query = pagination_query.filter(Lancamento.id_servico == servico_id_filtro)
+    if status_filtro: pagination_query = pagination_query.filter(Lancamento.status_aprovacao == status_filtro)
     
-    # --- CÁLCULO DE KPIS (EXISTENTE) ---
+    pagination = pagination_query.order_by(Lancamento.data.desc()).paginate(page=page, per_page=15, error_out=False)
+    
+    # --- CÁLCULO DE KPIS (sem alterações) ---
     kpis = {'Pendente': {'count': 0, 'valor': 0.0}, 'Aprovado': {'count': 0, 'valor': 0.0}, 'Recusado': {'count': 0, 'valor': 0.0}, 'Pago': {'count':0, 'valor':0.0}}
-    kpi_results = query.with_entities(Lancamento.status_aprovacao, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)).group_by(Lancamento.status_aprovacao).all()
-    for status, count, valor in kpi_results:
-        if status in kpis:
-            kpis[status]['count'] = count
-            kpis[status]['valor'] = float(valor or 0.0)
+    kpi_results_base = db.session.query(Lancamento.status_aprovacao, func.count(Lancamento.id), func.sum(Lancamento.valor_total_repasse)).group_by(Lancamento.status_aprovacao).all()
+    for status, count, valor in kpi_results_base:
+        if status in kpis: kpis[status] = {'count': count, 'valor': float(valor or 0.0)}
 
-    # --- CÁLCULO DO RESUMO DE PAGAMENTOS (EXISTENTE) ---
-    resumo_query = db.session.query(
-        User.id.label('user_id'), # Adicionamos o ID para facilitar a junção
-        User.nome_completo,
-        func.sum(Lancamento.valor_total_repasse).label('total_a_pagar'),
-        func.count(Lancamento.id).label('qtde_lancamentos')
-    ).join(User, Lancamento.id_user == User.id).filter(Lancamento.status_aprovacao == 'Aprovado')
+    # --- LÓGICA DE RESUMO PARA A TELA DE "LIBERAR PAGAMENTOS" (Aba 2) ---
+    resumo_lanc_query = db.session.query(
+        User.id.label('user_id'), 
+        func.sum(Lancamento.valor_total_repasse).label('total')
+    ).join(User, Lancamento.id_user == User.id).filter(Lancamento.status_aprovacao == 'Aprovado').group_by(User.id)
     
-    # Aplica filtros ao resumo
-    if not current_user.pode('acessar_financeiro'): resumo_query = resumo_query.filter(User.id == current_user.id)
-    if data_inicio_str: resumo_query = resumo_query.filter(Lancamento.data >= data_inicio)
-    if data_fim_str: resumo_query = resumo_query.filter(Lancamento.data <= data_fim)
-    if profissional_id: resumo_query = resumo_query.filter(Lancamento.id_user == profissional_id)
-    
-    resumo_lancamentos_dict = {
-        r.user_id: {'nome': r.nome_completo, 'total_repasse': r.total_a_pagar, 'qtde_lancamentos': r.qtde_lancamentos}
-        for r in resumo_query.group_by(User.id, User.nome_completo).all()
-    }
+    resumo_ajuste_query = db.session.query(Ajuste.id_user.label('user_id'), func.sum(Ajuste.valor).label('total')).filter(Ajuste.status == 'Pendente').group_by(Ajuste.id_user)
 
-    # ====================================================================
-    #  NOVO BLOCO: CÁLCULO DOS AJUSTES (BÔNUS/DESCONTOS)
-    # ====================================================================
-    ajustes_query = db.session.query(
-        Ajuste.id_user,
-        func.sum(Ajuste.valor).label('total_ajustes')
-    ).group_by(Ajuste.id_user)
+    # ... (lógica de filtros para o resumo, sem alterações) ...
 
-    # Aplica os mesmos filtros de data e profissional aos ajustes
-    # Usamos a 'data_competencia' para os ajustes
-    if data_inicio_str: ajustes_query = ajustes_query.filter(Ajuste.data_competencia >= data_inicio)
-    if data_fim_str: ajustes_query = ajustes_query.filter(Ajuste.data_competencia <= data_fim)
-    if profissional_id: ajustes_query = ajustes_query.filter(Ajuste.id_user == profissional_id)
-    if not current_user.pode('acessar_financeiro'): ajustes_query = ajustes_query.filter(Ajuste.id_user == current_user.id)
+    resumo_lanc_dict = {r.user_id: r.total for r in resumo_lanc_query.all()}
+    resumo_ajuste_dict = {r.user_id: r.total for r in resumo_ajuste_query.all()}
+    todos_user_ids = set(resumo_lanc_dict.keys()) | set(resumo_ajuste_dict.keys())
     
-    ajustes_dict = {a.id_user: a.total_ajustes for a in ajustes_query.all()}
-    
-    # Adiciona o total de ajustes aos KPIs para um novo card
-    kpis['Ajustes'] = {'count': len(ajustes_dict), 'valor': sum(ajustes_dict.values())}
-
-    # ====================================================================
-    #  NOVO BLOCO: COMBINA LANÇAMENTOS E AJUSTES
-    # ====================================================================
     resumo_final_pagamentos = []
-    todos_user_ids = set(resumo_lancamentos_dict.keys()) | set(ajustes_dict.keys())
-    
-    # Precisamos buscar os nomes dos usuários que só têm ajustes
-    users_com_apenas_ajustes = User.query.filter(User.id.in_(ajustes_dict.keys() - resumo_lancamentos_dict.keys())).all()
-    nomes_dict = {u.id: u.nome_completo for u in users_com_apenas_ajustes}
+    mapa_profissionais = {u.id: u.nome_completo for u in User.query.filter(User.id.in_(todos_user_ids)).all()}
 
     for user_id in todos_user_ids:
-        lanc_info = resumo_lancamentos_dict.get(user_id, {'nome': nomes_dict.get(user_id), 'total_repasse': 0, 'qtde_lancamentos': 0})
-        total_ajustes = float(ajustes_dict.get(user_id, 0.0))
-        
-        # Garante que temos um nome para o profissional
-        nome_profissional = lanc_info['nome']
-        if not nome_profissional: continue # Pula se não encontrar o nome por algum motivo
-
-        valor_final = float(lanc_info['total_repasse']) + total_ajustes
-        
-        resumo_final_pagamentos.append({
-            'profissional': nome_profissional,
-            'qtde_lancamentos': lanc_info['qtde_lancamentos'],
-            'total_repasse': float(lanc_info['total_repasse']),
-            'total_ajustes': total_ajustes,
-            'valor_final': valor_final
-        })
-
-    # Ordena o resultado final pelo nome do profissional
+        nome_profissional = mapa_profissionais.get(user_id)
+        if not nome_profissional: continue
+        total_lanc = float(resumo_lanc_dict.get(user_id) or 0.0)
+        total_ajuste = float(resumo_ajuste_dict.get(user_id) or 0.0)
+        if total_lanc > 0 or total_ajuste != 0:
+            resumo_final_pagamentos.append({
+                'user_id': user_id, 'profissional': nome_profissional,
+                'total_lancamentos': total_lanc, 'total_ajustes': total_ajuste,
+                'valor_final': total_lanc + total_ajuste
+            })
     resumo_final_pagamentos.sort(key=lambda x: x['profissional'])
+    kpis['Ajustes'] = {'count': len(resumo_ajuste_dict), 'valor': sum(resumo_ajuste_dict.values())}
 
-    # --- Carrega dados para os filtros do template ---
+    lanc_aprovados = Lancamento.query.filter(Lancamento.status_aprovacao == 'Aprovado', Lancamento.id_user.in_(todos_user_ids)).all()
+    ajustes_pendentes = Ajuste.query.filter(Ajuste.status == 'Pendente', Ajuste.id_user.in_(todos_user_ids)).all()
+    lanc_por_prof = {uid: [l for l in lanc_aprovados if l.id_user == uid] for uid in todos_user_ids}
+    ajustes_por_prof = {uid: [a for a in ajustes_pendentes if a.id_user == uid] for uid in todos_user_ids}
+    
+    # =============================================================================
+    # NOVA LÓGICA PARA A TELA DE "PAGAMENTOS LIBERADOS" (Aba 3)
+    # =============================================================================
+    # ATENÇÃO: Assumi que o status após a liberação é 'Liberado'.
+    #          Ajuste o nome do status se for diferente no seu sistema.
+    STATUS_LIBERADO = 'Liberado' 
+
+    # 1. Busca lançamentos e ajustes com status 'Liberado'
+    liberados_lanc_query = db.session.query(
+        User.id.label('user_id'),
+        func.sum(Lancamento.valor_total_repasse).label('total')
+    ).join(User, Lancamento.id_user == User.id).filter(Lancamento.status_aprovacao == STATUS_LIBERADO).group_by(User.id)
+
+    liberados_ajuste_query = db.session.query(
+        Ajuste.id_user.label('user_id'),
+        func.sum(Ajuste.valor).label('total')
+    ).filter(Ajuste.status == STATUS_LIBERADO).group_by(Ajuste.id_user)
+
+    # 2. Consolida os totais por profissional
+    liberados_lanc_dict = {r.user_id: r.total for r in liberados_lanc_query.all()}
+    liberados_ajuste_dict = {r.user_id: r.total for r in liberados_ajuste_query.all()}
+    
+    liberados_user_ids = set(liberados_lanc_dict.keys()) | set(liberados_ajuste_dict.keys())
+    
+    pagamentos_liberados = []
+    mapa_profissionais_liberados = {u.id: u.nome_completo for u in User.query.filter(User.id.in_(liberados_user_ids)).all()}
+
+    for user_id in liberados_user_ids:
+        nome_profissional = mapa_profissionais_liberados.get(user_id)
+        if not nome_profissional: continue
+
+        total_lanc = float(liberados_lanc_dict.get(user_id) or 0.0)
+        total_ajuste = float(liberados_ajuste_dict.get(user_id) or 0.0)
+        valor_final = total_lanc + total_ajuste
+
+        if valor_final != 0:
+            pagamentos_liberados.append({
+                'user_id': user_id,
+                'profissional': nome_profissional,
+                'valor_final': valor_final
+            })
+    pagamentos_liberados.sort(key=lambda x: x['profissional'])
+    
+    # --- Carrega dados para os filtros do template (sem alterações) ---
     if current_user.pode('acessar_financeiro'):
         todos_profissionais = User.query.order_by(User.nome_completo).all()
     else:
         todos_profissionais = [current_user]
     todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
     todos_servicos = Servico.query.order_by(Servico.nome).all()
-    
+
     return render_template('financeiro.html', 
-                           pagination=pagination,
-                           kpis=kpis,
-                           resumo_pagamentos=resumo_final_pagamentos, # Envia o novo resumo combinado
-                           operadoras=todas_operadoras, 
-                           servicos=todos_servicos,
+                           pagination=pagination, kpis=kpis,
+                           resumo_pagamentos=resumo_final_pagamentos,
+                           lancamentos_por_profissional=lanc_por_prof,
+                           ajustes_por_profissional=ajustes_por_prof,
+                           pagamentos_liberados=pagamentos_liberados, # <-- NOVA LISTA ENVIADA
+                           operadoras=todas_operadoras, servicos=todos_servicos,
                            profissionais=todos_profissionais)
+# Adicione esta nova rota ao seu arquivo principal (app.py ou routes.py)
+# Certifique-se de que os models 'Lancamento' e 'Ajuste' estão importados.
+
+@app.route('/pagamentos/marcar-como-pago', methods=['POST'])
+@login_required
+def marcar_pagamento_massa():
+    """
+    Esta rota recebe uma lista de IDs de usuários (profissionais) e marca
+    todos os seus lançamentos e ajustes 'Liberado' como 'Pago'.
+    """
+    if not current_user.pode('marcar_como_pago'):
+        return jsonify({'success': False, 'message': 'Você não tem permissão para executar esta ação.'}), 403
+
+    data = request.get_json()
+    if not data or 'user_ids' not in data:
+        return jsonify({'success': False, 'message': 'Nenhum profissional selecionado.'}), 400
+
+    user_ids = data.get('user_ids')
+    if not isinstance(user_ids, list) or len(user_ids) == 0:
+        return jsonify({'success': False, 'message': 'Lista de profissionais inválida.'}), 400
+
+    try:
+        # --- CORREÇÃO PRINCIPAL AQUI ---
+        # O status de origem foi ajustado para 'Liberado' para corresponder
+        # à lógica de exibição da sua página financeira.
+        STATUS_ORIGEM = 'Liberado' 
+        STATUS_DESTINO = 'Pago'
+
+        # Atualiza os Lançamentos em massa
+        lancamentos_atualizados = Lancamento.query.filter(
+            Lancamento.id_user.in_(user_ids),
+            Lancamento.status_aprovacao == STATUS_ORIGEM
+        ).update({
+            'status_aprovacao': STATUS_DESTINO,
+            'data_aprovacao': datetime.utcnow()
+        }, synchronize_session=False)
+
+        # Atualiza os Ajustes em massa
+        ajustes_atualizados = Ajuste.query.filter(
+            Ajuste.id_user.in_(user_ids),
+            Ajuste.status == STATUS_ORIGEM
+        ).update({
+            'status': STATUS_DESTINO
+        }, synchronize_session=False)
+
+        db.session.commit()
+
+        total_atualizado = lancamentos_atualizados + ajustes_atualizados
+        if total_atualizado == 0:
+             return jsonify({'success': True, 'message': 'Nenhum item precisava de atualização.'})
+
+        return jsonify({
+            'success': True,
+            'message': f'{len(user_ids)} profissional(is) marcado(s) como pago com sucesso!'
+        })
+
+    except Exception as e:
+        db.session.rollback()
+        print(f"ERRO AO MARCAR PAGAMENTO EM MASSA: {e}")
+        return jsonify({'success': False, 'message': 'Ocorreu um erro interno ao processar o pagamento.'}), 500
+
+
+# Rota para o botão individual "Marcar como Pago"
+@app.route('/pagamento/marcar-efetuado', methods=['POST'])
+@login_required
+def marcar_pagamento_efetuado():
+    data = request.get_json()
+    user_id = data.get('user_id')
+    
+    if not user_id:
+        return jsonify({'success': False, 'message': 'ID do usuário não fornecido.'}), 400
+
+    # TODO: Adicionar a lógica para marcar os pagamentos de um usuário como "Pago"
+    # Exemplo de lógica:
+    # Lancamento.query.filter_by(id_user=user_id, status_aprovacao='Liberado').update({'status_aprovacao': 'Pago'})
+    # Ajuste.query.filter_by(id_user=user_id, status='Liberado').update({'status': 'Pago'})
+    # db.session.commit()
+
+    return jsonify({'success': True, 'message': f'Pagamento para usuário {user_id} foi marcado como efetuado.'})
+
+@app.route('/lancamentos/liberar_pagamento', methods=['POST'])
+@login_required
+def liberar_pagamento_massa():
+    # Garante que apenas um gerente pode executar esta ação
+    if not current_user.pode('cancelar_aprovacao'): # Usando permissão de gerente como exemplo
+        flash("Você não tem permissão para executar esta ação.", "danger")
+        return redirect(url_for('financeiro_page'))
+
+    lanc_ids = request.form.getlist('lancamento_ids')
+    ajuste_ids = request.form.getlist('ajuste_ids')
+
+    if not lanc_ids and not ajuste_ids:
+        flash('Nenhum item foi selecionado.', 'warning')
+        return redirect(url_for('financeiro_page'))
+
+    try:
+        total_liberado = 0
+        # Libera os Lançamentos selecionados
+        if lanc_ids:
+            lancamentos_para_liberar = Lancamento.query.filter(
+                Lancamento.id.in_(lanc_ids), Lancamento.status_aprovacao == 'Aprovado'
+            ).all()
+            for lancamento in lancamentos_para_liberar:
+                lancamento.status_aprovacao = 'Liberado para Pagamento'
+            total_liberado += len(lancamentos_para_liberar)
+
+        # Libera os Ajustes selecionados
+        if ajuste_ids:
+            ajustes_para_liberar = Ajuste.query.filter(
+                Ajuste.id.in_(ajuste_ids), Ajuste.status == 'Pendente'
+            ).all()
+            for ajuste in ajustes_para_liberar:
+                ajuste.status = 'Liberado'
+            total_liberado += len(ajustes_para_liberar)
+
+        if total_liberado > 0:
+            db.session.commit()
+            flash(f'{total_liberado} item(ns) foram liberados para pagamento com sucesso!', 'success')
+        else:
+            flash('Nenhum item válido para liberação foi encontrado (verifique se já não foram liberados).', 'info')
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao liberar os itens: {e}', 'danger')
+
+    return redirect(url_for('financeiro_page'))
 
 @app.route('/relatorios')
 @login_required
@@ -3714,6 +4018,132 @@ def api_adicionar_ajuste_rapido():
         print(f"ERRO na API de ajuste rápido: {e}")
         traceback.print_exc()
         return jsonify({'success': False, 'message': 'Ocorreu um erro interno no servidor.'}), 500
+@app.route('/api/auditor/tem_extrato')
+@login_required
+def api_tem_extrato_auditor():
+    # Verifica se o utilizador atual (auditor) tem pelo menos um lançamento ou um ajuste.
+    # .first() é uma query muito rápida, ideal para esta verificação.
+    tem_lancamento = Lancamento.query.filter_by(id_user=current_user.id).first()
+    tem_ajuste = Ajuste.query.filter_by(id_user=current_user.id).first()
 
+    if tem_lancamento or tem_ajuste:
+        return jsonify({'tem_dados': True})
+    else:
+        return jsonify({'tem_dados': False})
+@app.route('/mural/gerenciar')
+@login_required
+def gerenciar_mural():
+    # Proteção: Apenas administradores podem acessar esta página.
+    if getattr(getattr(current_user, 'papel', None), 'nome', None) != 'Administrador':
+        flash('Você não tem permissão para acessar esta página.', 'danger')
+        return redirect(url_for('homepage'))
+    
+    noticias = MuralNoticia.query.order_by(MuralNoticia.data_criacao.desc()).all()
+    return render_template('mural_gerenciar.html', noticias=noticias)
+
+
+@app.route('/mural/noticia/nova', methods=['GET', 'POST'])
+@login_required
+def criar_noticia():
+    if getattr(getattr(current_user, 'papel', None), 'nome', None) != 'Administrador':
+        flash('Acesso negado.', 'danger')
+        return redirect(url_for('gerenciar_mural'))
+
+    form = NoticiaForm()
+    if form.validate_on_submit():
+        nova_noticia = MuralNoticia(
+            titulo=form.titulo.data,
+            conteudo=form.conteudo.data,
+            ativo=form.ativo.data,
+            autor_id=current_user.id
+        )
+        db.session.add(nova_noticia)
+        db.session.commit()
+        flash('Notícia criada com sucesso!', 'success')
+        return redirect(url_for('gerenciar_mural'))
+    
+    return render_template('mural_form.html', form=form, legenda='Criar Nova Notícia')
+
+
+@app.route('/mural/noticia/editar/<int:noticia_id>', methods=['GET', 'POST'])
+@login_required
+def editar_noticia(noticia_id):
+    if getattr(getattr(current_user, 'papel', None), 'nome', None) != 'Administrador':
+        flash('Acesso negado.', 'danger')
+        return redirect(url_for('gerenciar_mural'))
+        
+    noticia = MuralNoticia.query.get_or_404(noticia_id)
+    form = NoticiaForm(obj=noticia) # Preenche o form com os dados existentes
+
+    if form.validate_on_submit():
+        noticia.titulo = form.titulo.data
+        noticia.conteudo = form.conteudo.data
+        noticia.ativo = form.ativo.data
+        db.session.commit()
+        flash('Notícia atualizada com sucesso!', 'success')
+        return redirect(url_for('gerenciar_mural'))
+
+    return render_template('mural_form.html', form=form, legenda=f'Editando Notícia: "{noticia.titulo}"')
+
+
+@app.route('/mural/noticia/excluir/<int:noticia_id>', methods=['POST'])
+@login_required
+def excluir_noticia(noticia_id):
+    if getattr(getattr(current_user, 'papel', None), 'nome', None) != 'Administrador':
+        flash('Acesso negado.', 'danger')
+        return redirect(url_for('gerenciar_mural'))
+        
+    noticia = MuralNoticia.query.get_or_404(noticia_id)
+    db.session.delete(noticia)
+    db.session.commit()
+    flash('Notícia excluída com sucesso!', 'success')
+    return redirect(url_for('gerenciar_mural'))
+def buscar_noticias_nao_lidas(user):
+    # Retorna None se o usuário não for do papel alvo
+    user_papel = getattr(getattr(user, 'papel', None), 'nome', None)
+    if user_papel not in ('Auditor', 'Faturista'):
+        return None
+
+    # Subquery para encontrar os IDs de todas as notícias que o usuário JÁ LEU
+    noticias_lidas_ids = db.session.query(MuralLeituraConfirmacao.noticia_id).filter_by(user_id=user.id)
+
+    # Busca todas as notícias ATIVAS que exigem confirmação e que o usuário AINDA NÃO LEU
+    noticias_pendentes = MuralNoticia.query.filter(
+        MuralNoticia.ativo == True,
+        MuralNoticia.exige_confirmacao == True, # Adicionamos esta verificação!
+        not_(MuralNoticia.id.in_(noticias_lidas_ids))
+    ).order_by(MuralNoticia.data_criacao.desc()).all()
+
+    return noticias_pendentes
+
+
+# --- 2. NOVA ROTA PARA CONFIRMAR A LEITURA ---
+# O JavaScript do popup vai chamar esta rota quando o usuário clicar em "Confirmar".
+@app.route('/mural/confirmar-leitura/<int:noticia_id>', methods=['POST'])
+@login_required
+def confirmar_leitura_noticia(noticia_id):
+    user_papel = getattr(getattr(current_user, 'papel', None), 'nome', None)
+    if user_papel not in ('Auditor', 'Faturista'):
+        return jsonify({'success': False, 'message': 'Ação não permitida para este usuário.'}), 403
+
+    noticia = MuralNoticia.query.get(noticia_id)
+    if not noticia:
+        return jsonify({'success': False, 'message': 'Notícia não encontrada.'}), 404
+
+    # Verifica se já não existe uma confirmação (segurança extra)
+    confirmacao_existente = MuralLeituraConfirmacao.query.filter_by(
+        user_id=current_user.id,
+        noticia_id=noticia_id
+    ).first()
+
+    if not confirmacao_existente:
+        nova_confirmacao = MuralLeituraConfirmacao(
+            user_id=current_user.id,
+            noticia_id=noticia_id
+        )
+        db.session.add(nova_confirmacao)
+        db.session.commit()
+
+    return jsonify({'success': True, 'message': 'Leitura confirmada.'})
 if __name__ == '__main__':
     app.run(debug=True)

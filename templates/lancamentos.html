@@ -1,416 +1,787 @@
-
 {% extends 'base.html' %}
 
 {% block page_title %}
-    Lançar Repasse
+  Lançar Repasse
+{% endblock %}
+
+{% block page_css %}
+<style>
+/* ============================
+    Variáveis Globais e Estilos Base
+============================ */
+:root {
+  --bg: #fff;
+  --bg-soft: #f8f9fa;
+  --text: #1f2937;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --shadow: 0 10px 25px -5px rgba(0,0,0,.1), 0 4px 6px -2px rgba(0,0,0,.05);
+  --brand: #20847D;
+  --brand-hover: #1a6b65;
+  --success: #16a34a;
+  --danger: #dc2626;
+  --info: #0284c7;
+  --warning: #facc15;
+  --focus-ring: 0 0 0 3px rgba(32, 132, 125, 0.3);
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --transition: all 0.2s ease-in-out;
+}
+
+*:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ============================
+    Componentes de UI (Botões, etc.)
+============================ */
+.page-header { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+.page-header h1 { margin: 0; }
+.header-controls { display: flex; gap: .5rem; flex-wrap: wrap; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  border: 1px solid transparent; border-radius: var(--radius-md);
+  cursor: pointer; text-decoration: none; font-weight: 600;
+  line-height: 1; transition: var(--transition);
+  padding: .6rem .95rem;
+}
+.btn:disabled { cursor: not-allowed; opacity: 0.6; }
+.btn-primary { background: var(--brand); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--brand-hover); }
+.btn-secondary { border-color: var(--border); background: var(--bg); color: var(--text); }
+.btn-secondary:hover:not(:disabled) { background: #f1f5f9; }
+.btn-action { border-color: var(--border); padding: .4rem; background: var(--bg); }
+.btn-action:hover:not(:disabled) { background: #f8fafc; }
+.btn-sm { padding: .35rem .6rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); }
+.btn-success { border-color: var(--success); color: #166534; }
+.btn-danger { border-color: var(--danger); color: #991b1b; }
+
+/* ============================
+    Card e Tabela de Dados
+============================ */
+.data-list-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+.card-header { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+.card-header h3 { display: flex; align-items: center; gap: .5rem; margin: 0; }
+.filter-form { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; }
+.filter-group { display: flex; flex-direction: column; gap: .35rem; min-width: 220px; }
+.filter-actions { display: flex; gap: .5rem; align-items: center; }
+.date-inputs { display: flex; align-items: center; gap: .5rem; }
+.table-container { width: 100%; overflow: auto; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+thead th { position: sticky; top: 0; z-index: 10; background: #f8fafc; border-bottom: 1px solid var(--border); padding: .75rem; text-align: left; font-size: .9rem; color: #334155; }
+tbody td { border-top: 1px solid #f1f5f9; padding: .7rem; vertical-align: middle; }
+th:first-child, td:first-child { padding-left: 1.25rem; }
+th:last-child, td:last-child { padding-right: 1.25rem; }
+.actions-cell { display: flex; gap: .35rem; justify-content: flex-end; }
+
+/* Badges de Status */
+.status-badge { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .5rem; border-radius: 999px; font-size: .75rem; font-weight: 500; border: 1px solid; }
+.status-pendente-de-ação { background: #fffbeb; color: #b45309; border-color: var(--warning); }
+.status-aprovado { background: #f0fdf4; color: #166534; border-color: #4ade80; }
+.status-reprovado, .status-em-revisão, .status-discordado { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+
+/* ============================
+    Dashboard do Auditor
+============================ */
+.auditor-dashboard { margin-bottom: 2rem; padding: 1.25rem; background: var(--bg-soft); border: 1px solid #e0e0e0; border-radius: var(--radius-lg); }
+.welcome-header h2 { margin: 0 0 .25rem; }
+.welcome-header p { margin: 0; color: #666; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-top: 1rem; }
+.stat-card { position: relative; padding: 1rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border); border-left-width: 4px; }
+.stat-card h5 { margin: 0; font-size: .7rem; text-transform: uppercase; color: var(--muted); }
+.stat-card h2 { margin: .25rem 0; font-size: 1.5rem; }
+.stat-card p { margin: 0; color: var(--muted); font-size: .8rem; }
+.stat-card .card-icon { position: absolute; right: 1rem; top: 50%; transform: translateY(-50%); opacity: .5; }
+.stat-card.is-pending { background: #fffbeb; border-left-color: var(--warning); }
+.stat-card.is-approved { background: #f0fdf4; border-left-color: #4ade80; }
+.stat-card.is-paid { background: #eff6ff; border-left-color: #60a5fa; }
+.quick-actions { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e0e0e0; }
+
+/* ============================
+    Modal
+============================ */
+.modal-overlay { position: fixed; inset: 0; display: flex; justify-content: center; align-items: center; background: rgba(0,0,0,.6); z-index: 1000; opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility .25s ease; }
+.modal-overlay.is-visible { opacity: 1; visibility: visible; }
+.modal-content { background: var(--bg); border-radius: var(--radius-lg); max-width: 760px; width: 92%; max-height: 90vh; overflow: auto; padding: 0; box-shadow: var(--shadow); transform: scale(.98); transition: transform .25s ease; }
+.modal-overlay.is-visible .modal-content { transform: scale(1); }
+.modal-header, .modal-footer { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 1.25rem; }
+.modal-header { border-bottom: 1px solid var(--border); }
+.modal-footer { border-top: 1px solid var(--border); background: var(--bg-soft); border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
+.modal-header h3 { margin: 0; }
+.modal-body { padding: 1.25rem; }
+.close-btn { border: none; background: transparent; font-size: 1.5rem; line-height: 1; cursor: pointer; color: var(--muted); }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.form-group { display: flex; flex-direction: column; gap: .35rem; }
+.form-group.full-width { grid-column: 1 / -1; }
+label { font-size: .9rem; color: #334155; font-weight: 500; }
+input, select, textarea {
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: .55rem .6rem; font: inherit; background: var(--bg);
+  transition: var(--transition);
+}
+select:required:invalid { color: var(--muted); }
+
+/* ============================
+    Toasts (Notificações)
+============================ */
+.toast-container { position: fixed; top: 20px; right: 20px; z-index: 1050; display: flex; flex-direction: column; gap: 10px; }
+.toast { background: #333; color: #fff; padding: 12px 16px; border-radius: var(--radius-md); box-shadow: var(--shadow); opacity: 0; transform: translateX(100%); transition: all .35s ease; display: flex; align-items: center; gap: 10px; }
+.toast.is-visible { opacity: 1; transform: translateX(0); }
+.toast.success { background: var(--success); }
+.toast.error { background: var(--danger); }
+.toast.info { background: var(--info); }
+
+/* ============================
+    Paginação
+============================ */
+.pagination { display: flex; justify-content: center; align-items: center; gap: .5rem; list-style: none; padding: 0; margin: 0; }
+.pagination a, .pagination span {
+    display: inline-block;
+    padding: .5rem .9rem;
+    border-radius: var(--radius-md);
+    text-decoration: none;
+    color: var(--text);
+    border: 1px solid var(--border);
+    background-color: var(--bg);
+    transition: var(--transition);
+}
+.pagination a:hover { background-color: var(--bg-soft); }
+.pagination .active span {
+    background-color: var(--brand);
+    color: #fff;
+    border-color: var(--brand);
+    font-weight: 600;
+}
+.pagination .disabled span {
+    background-color: var(--bg-soft);
+    color: var(--muted);
+    cursor: not-allowed;
+}
+
+
+/* ============================
+    Responsividade
+============================ */
+@media (max-width: 720px) {
+  .form-grid { grid-template-columns: 1fr; }
+  .filter-form { gap: .75rem; }
+  .page-header { flex-direction: column; align-items: flex-start; }
+  /* Coluna de ações fixa na rolagem horizontal */
+  thead th:last-child, tbody td:last-child { position: sticky; right: 0; background: var(--bg); }
+}
+</style>
 {% endblock %}
 
 {% block content %}
-    <header class="page-header">
-    <h1>Lançamentos de Repasse</h1>
+<header class="page-header" aria-label="Cabeçalho da página">
+  <h1>Lançamentos de Repasse</h1>
+  {% if current_user.pode('lancar_repasse') %}
+    <div class="header-controls">
+      <button class="btn btn-secondary" data-modal-target="modal-importar">
+        <i data-lucide="upload-cloud" aria-hidden="true"></i><span>Importar Repasse</span>
+      </button>
+      <button class="btn btn-primary" data-modal-target="modal-manual">
+        <i data-lucide="plus-circle" aria-hidden="true"></i><span>Novo Lançamento Manual</span>
+      </button>
+    </div>
+  {% endif %}
+</header>
 
-    {% if current_user.pode('lancar_repasse') %}
-        <div class="header-controls">
-            <button class="btn-secondary" onclick="abrirModal('modal-importar')">
-                <i data-lucide="upload-cloud"></i>
-                <span>Importar Repasse</span>
-            </button>
-            <button class="btn-primary" onclick="abrirModal('modal-manual')">
-                <i data-lucide="plus-circle"></i>
-                <span>Novo Lançamento Manual</span>
-            </button>
+{% if kpis_auditor %}
+<section class="auditor-dashboard" aria-labelledby="auditor-title">
+  <div class="welcome-header">
+    <h2 id="auditor-title">Olá, {{ current_user.nome_completo.split(' ')[0] }}!</h2>
+    <p>Este é o seu painel pessoal de pagamentos. Acompanhe os seus lançamentos.</p>
+  </div>
+  <div class="stats-grid" role="list">
+    <article class="stat-card is-pending" role="listitem" aria-label="Pendentes de ação">
+      <h5>Pendente de Ação</h5>
+      <h2>{{ kpis_auditor.pendente_acao.count }}</h2>
+      <p>{{ 'Lançamento' if kpis_auditor.pendente_acao.count == 1 else 'Lançamentos' }}</p>
+      <i data-lucide="help-circle" class="card-icon" aria-hidden="true"></i>
+    </article>
+    <article class="stat-card is-approved" role="listitem" aria-label="A receber aprovado">
+      <h5>A Receber (Aprovado)</h5>
+      <h2>R$ {{ "%.2f"|format(kpis_auditor.a_receber.valor)|replace('.', ',') }}</h2>
+      <p>{{ kpis_auditor.a_receber.count }} {{ 'Lançamento' if kpis_auditor.a_receber.count == 1 else 'Lançamentos' }}</p>
+      <i data-lucide="piggy-bank" class="card-icon" aria-hidden="true"></i>
+    </article>
+    <article class="stat-card is-paid" role="listitem" aria-label="Recebido últimos 30 dias">
+      <h5>Recebido (Últimos 30 dias)</h5>
+      <h2>R$ {{ "%.2f"|format(kpis_auditor.recebido_recente.valor)|replace('.', ',') }}</h2>
+      <p>{{ kpis_auditor.recebido_recente.count }} {{ 'Lançamento' if kpis_auditor.recebido_recente.count == 1 else 'Lançamentos' }}</p>
+      <i data-lucide="check-circle" class="card-icon" aria-hidden="true"></i>
+    </article>
+  </div>
+   {% if current_user.id %}
+    <div class="quick-actions">
+      <button id="btn-gerar-meu-extrato" class="btn btn-primary">
+        <i data-lucide="file-text" aria-hidden="true"></i>
+        <span>Gerar Meu Extrato Completo</span>
+      </button>
+    </div>
+  {% endif %}
+</section>
+{% endif %}
+
+<article class="data-list-card" style="margin-top:1.25rem" aria-label="Lista de lançamentos">
+  <header class="card-header">
+    <h3><i data-lucide="list-checks" aria-hidden="true"></i><span>Lançamentos Recentes</span></h3>
+    <form method="GET" action="{{ url_for('lancamentos_page') }}" class="filter-form" role="search" aria-label="Filtros de pesquisa">
+      <div class="filter-group">
+        <label for="f-data-inicio">Período</label>
+        <div class="date-inputs">
+          <input id="f-data-inicio" type="date" name="data_inicio" value="{{ request.args.get('data_inicio','') }}">
+          <span aria-hidden="true">até</span>
+          <input type="date" name="data_fim" value="{{ request.args.get('data_fim','') }}" aria-label="Data final do período">
         </div>
-    {% endif %}
-    </header>
-    <article class="data-list-card content-placeholder" style="margin-top: 1.5rem;">
-    
-    <header class="card-header">
-        <h3>
-            <i data-lucide="list-checks"></i>
-            <span>Lançamentos Recentes</span>
-        </h3>
-        <form method="GET" action="{{ url_for('lancamentos_page') }}" class="filter-form">
-            <div class="filter-group">
-                <label>Período</label>
-                <div class="date-inputs">
-                    <input type="date" name="data_inicio" value="{{ request.args.get('data_inicio', '') }}">
-                    <span>até</span>
-                    <input type="date" name="data_fim" value="{{ request.args.get('data_fim', '') }}">
-                </div>
-            </div>
-            <div class="filter-group">
-                <label>Profissional</label>
-                <select name="profissional_id" class="select2-searchable">
-                    <option value="">Todos os Profissionais</option>
-                    {% for p in profissionais %}
-                        <option value="{{ p.id }}" {% if request.args.get('profissional_id')|int == p.id %}selected{% endif %}>
-                            {{ p.nome_completo }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="filter-group">
-                <label>Operadora</label>
-                <select name="operadora_id">
-                    <option value="">Todas as Operadoras</option>
-                    {% for o in operadoras %}
-                        <option value="{{ o.id }}" {% if request.args.get('operadora_id')|int == o.id %}selected{% endif %}>
-                            {{ o.nome }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="filter-actions">
-                <button type="submit" class="btn-primary">
-                    <i data-lucide="search"></i>
-                    <span>Pesquisar</span>
+      </div>
+      <div class="filter-group">
+        <label for="f-profissional">Profissional</label>
+        <select id="f-profissional" name="profissional_id">
+          <option value="">Todos os Profissionais</option>
+          {% for p in profissionais %}
+            <option value="{{ p.id }}" {% if request.args.get('profissional_id')|int == p.id %}selected{% endif %}>{{ p.nome_completo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="f-operadora">Operadora</label>
+        <select id="f-operadora" name="operadora_id">
+          <option value="">Todas as Operadoras</option>
+          {% for o in operadoras %}
+            <option value="{{ o.id }}" {% if request.args.get('operadora_id')|int == o.id %}selected{% endif %}>{{ o.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-actions">
+        <button type="submit" class="btn btn-primary">
+          <i data-lucide="search" aria-hidden="true"></i><span>Pesquisar</span>
+        </button>
+        <a href="{{ url_for('lancamentos_page') }}" role="button" class="btn btn-secondary">Limpar</a>
+      </div>
+    </form>
+  </header>
+
+  <div class="table-container" role="region" aria-label="Tabela de lançamentos" tabindex="0">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Data Auditoria</th>
+          <th scope="col">Profissional</th>
+          <th scope="col">Papel</th>
+          <th scope="col">UF</th>
+          <th scope="col">Operadora</th>
+          <th scope="col">Serviço</th>
+          <th scope="col">Qtd.</th>
+          <th scope="col">Valor Unit.</th>
+          <th scope="col">Valor Total</th>
+          <th scope="col">Status Auditor</th>
+          <th scope="col">Data de Envio</th>
+          <th scope="col" style="text-align:right">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for lancamento in pagination.items %}
+        <tr id="lancamento-row-{{ lancamento.id }}">
+          <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
+          <td>{{ lancamento.user.nome_completo }}</td>
+          <td>{{ lancamento.user.papel.nome if lancamento.user.papel else 'N/A' }}</td>
+          <td>{{ lancamento.uf }}</td>
+          <td>{{ lancamento.operadora.nome }}</td>
+          <td>{{ lancamento.servico.nome }}</td>
+          <td>{{ lancamento.quantidade }}</td>
+          <td>R$ {{ "%.2f"|format(lancamento.valor_unitario_contrato|float)|replace('.', ',') }}</td>
+          <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
+          <td class="status-cell">
+            <span class="status-badge status-{{ lancamento.status_auditor|lower|replace(' ', '-') }}"
+                  title="{{ lancamento.motivo_discordancia or '' }}">
+              {{ lancamento.status_auditor }}
+            </span>
+          </td>
+          <td>{{ lancamento.data_criacao.strftime('%d/%m/%Y %H:%M') }}</td>
+          <td class="actions-cell">
+            {% if current_user.pode('lancar_repasse') %}
+              <a href="{{ url_for('clonar_lancamento', id=lancamento.id) }}" class="btn btn-action" title="Clonar este lançamento">
+                <i data-lucide="copy" aria-hidden="true"></i>
+              </a>
+              {% if lancamento.status_aprovacao == 'Pendente' %}
+                <button type="button" class="btn btn-action" title="Excluir este lançamento"
+                        data-action="confirm-delete"
+                        data-url="{{ url_for('excluir_lancamento', id=lancamento.id) }}"
+                        data-item-id="{{ lancamento.id }}">
+                  <i data-lucide="trash-2" aria-hidden="true"></i>
                 </button>
-                <a href="{{ url_for('lancamentos_page') }}" role="button" class="secondary outline">Limpar</a>
-            </div>
-        </form>
-    </header>
+              {% endif %}
+            {% else %}
+              {% if lancamento.status_auditor == 'Pendente de Ação' %}
+                <button type="button" class="btn btn-sm btn-success" data-action="concordar" data-url="{{ url_for('concordar_lancamento', id=lancamento.id) }}" data-lancamento-id="{{ lancamento.id }}">Concordar</button>
+                <button type="button" class="btn btn-sm btn-danger" data-action="discordar" data-url="{{ url_for('discordar_lancamento', id=lancamento.id) }}" data-lancamento-id="{{ lancamento.id }}">Discordar</button>
+              {% else %}
+                <span>-</span>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr>
+          <td colspan="12" style="text-align:center; padding:2rem;">
+            Nenhum lançamento encontrado para os filtros selecionados.
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 
-    <div class="skeleton-loader shimmer">
-        <div class="skeleton-row" style="background-color: var(--cor-fundo); padding: 1rem 0.75rem;">
-            <div class="skeleton-cell" style="flex: 1.5;"></div><div class="skeleton-cell" style="flex: 2.5;"></div>
-            <div class="skeleton-cell" style="flex: 1;"></div><div class="skeleton-cell" style="flex: 0.5;"></div>
-            <div class="skeleton-cell" style="flex: 1.5;"></div><div class="skeleton-cell" style="flex: 1.5;"></div>
-            <div class="skeleton-cell" style="flex: 0.5;"></div><div class="skeleton-cell" style="flex: 1;"></div>
-            <div class="skeleton-cell" style="flex: 1;"></div><div class="skeleton-cell" style="flex: 1.5;"></div>
-            <div class="skeleton-cell" style="flex: 1;"></div>
-        </div>
-        {% for i in range(10) %}
-        <div class="skeleton-row">
-            <div class="skeleton-cell" style="flex: 1.5;"></div><div class="skeleton-cell" style="flex: 2.5;"></div>
-            <div class="skeleton-cell" style="flex: 1;"></div><div class="skeleton-cell" style="flex: 0.5;"></div>
-            <div class="skeleton-cell" style="flex: 1.5;"></div><div class="skeleton-cell" style="flex: 1.5;"></div>
-            <div class="skeleton-cell" style="flex: 0.5;"></div><div class="skeleton-cell" style="flex: 1;"></div>
-            <div class="skeleton-cell" style="flex: 1;"></div><div class="skeleton-cell" style="flex: 1.5;"></div>
-            <div class="skeleton-cell" style="flex: 1;"></div>
-        </div>
+  {% if pagination.pages > 1 %}
+  <footer class="card-footer" style="padding:1rem 1.25rem; border-top: 1px solid var(--border);">
+    <nav aria-label="Paginação de lançamentos">
+      <ul class="pagination">
+        <li class="{{ 'disabled' if not pagination.has_prev }}">
+          {% if pagination.has_prev %}
+            <a href="{{ url_for('lancamentos_page', page=pagination.prev_num, **request.args) }}">&laquo; Anterior</a>
+          {% else %}
+            <span>&laquo; Anterior</span>
+          {% endif %}
+        </li>
+
+        {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+          {% if page_num %}
+            {% if page_num != pagination.page %}
+              <li><a href="{{ url_for('lancamentos_page', page=page_num, **request.args) }}">{{ page_num }}</a></li>
+            {% else %}
+              <li class="active"><span>{{ page_num }}</span></li>
+            {% endif %}
+          {% else %}
+            <li><span class="disabled">...</span></li>
+          {% endif %}
         {% endfor %}
-    </div>
 
-    <div class="actual-content">
-        <div class="table-container">
-            <table>
-                <thead>
-                    <tr>
-                        <th>Data Auditoria</th><th>Profissional</th><th>Papel</th>
-                        <th>UF</th><th>Operadora</th><th>Serviço</th>
-                        <th>Qtd.</th><th>Valor Unit.</th><th>Valor Total</th>
-                        <th>Status Auditor</th> <th>Data de Envio</th><th style="text-align: right;">Ações</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for lancamento in pagination.items %}
-                    <tr style="--i: {{ loop.index0 }};">
-                        <td>{{ lancamento.data.strftime('%d/%m/%Y') }}</td>
-                        <td>{{ lancamento.user.nome_completo }}</td>
-                        <td>{{ lancamento.user.papel.nome if lancamento.user.papel else 'N/A' }}</td>
-                        <td>{{ lancamento.uf }}</td>
-                        <td>{{ lancamento.operadora.nome }}</td>
-                        <td>{{ lancamento.servico.nome }}</td>
-                        <td>{{ lancamento.quantidade }}</td>
-                        <td>R$ {{ "%.2f"|format(lancamento.valor_unitario_contrato|float)|replace('.', ',') }}</td>
-                        <td>R$ {{ "%.2f"|format(lancamento.valor_total_repasse|float)|replace('.', ',') }}</td>
-
-<td>
-    <span class="status-badge status-{{ lancamento.status_auditor|lower|replace(' ', '-') }}" title="{{ lancamento.motivo_discordancia or '' }}">
-        {{ lancamento.status_auditor }}
-    </span>
-</td>
-
-<td>{{ lancamento.data_criacao.strftime('%d/%m/%Y %H:%M') }}</td>
-<td class="actions-cell">
-    {# --- VISÃO PARA ADMINISTRADORES E QUEM PODE CRIAR LANÇAMENTOS --- #}
-    {% if current_user.pode('lancar_repasse') %}
-        <a href="{{ url_for('clonar_lancamento', id=lancamento.id) }}" role="button" class="btn-action clone" title="Clonar este lançamento">
-            <i data-lucide="copy"></i>
-        </a>
-        {% if lancamento.status_aprovacao == 'Pendente' %}
-            <form method="POST" action="{{ url_for('excluir_lancamento', id=lancamento.id) }}" onsubmit="return confirm('Tem certeza que deseja excluir este lançamento?');">
-                <button type="submit" class="btn-action delete" title="Excluir este lançamento">
-                    <i data-lucide="trash-2"></i>
-                </button>
-            </form>
-        {% endif %}
-
-    {# --- VISÃO PARA O AUDITOR/PROFISSIONAL --- #}
-    {% else %}
-        {# Se o lançamento ainda espera uma ação do auditor... #}
-        {% if lancamento.status_auditor == 'Pendente de Ação' %}
-            <button type="button" class="btn-sm btn-success btn-concordar" data-lancamento-id="{{ lancamento.id }}">Concordar</button>
-            <button type="button" class="btn-sm btn-danger btn-discordar" data-lancamento-id="{{ lancamento.id }}">Discordar</button>
-        {% else %}
-            {# Se ele já agiu, não há mais ações disponíveis para ele nesta linha #}
-            <span>-</span>
-        {% endif %}
-    {% endif %}
-</td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="11" style="text-align: center; padding: 2rem;">Nenhum lançamento registrado ainda.</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% if pagination.pages > 1 %}
-        <footer class="card-footer" style="padding: 1rem 2.5rem;">
-            {% set query_params = request.args.copy() %}
-            {% set _ = query_params.pop('page', None) %}
-            <nav class="pagination">
-                <a href="{{ url_for('lancamentos_page', page=pagination.prev_num, **query_params) if pagination.has_prev else '#' }}" class="page-item {% if not pagination.has_prev %}disabled{% endif %}">Anterior</a>
-                {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
-                    {% if page_num %}
-                        <a href="{{ url_for('lancamentos_page', page=page_num, **query_params) }}" class="page-item {% if pagination.page == page_num %}active{% endif %}">{{ page_num }}</a>
-                    {% else %}
-                        <span class="page-item disabled">…</span>
-                    {% endif %}
-                {% endfor %}
-                <a href="{{ url_for('lancamentos_page', page=pagination.next_num, **query_params) if pagination.has_next else '#' }}" class="page-item {% if not pagination.has_next %}disabled{% endif %}">Próximo</a>
-            </nav>
-        </footer>
-        {% endif %}
-    </div>
+        <li class="{{ 'disabled' if not pagination.has_next }}">
+          {% if pagination.has_next %}
+            <a href="{{ url_for('lancamentos_page', page=pagination.next_num, **request.args) }}">Próxima &raquo;</a>
+          {% else %}
+            <span>Próxima &raquo;</span>
+          {% endif %}
+        </li>
+      </ul>
+    </nav>
+  </footer>
+  {% endif %}
 </article>
 
-
-    <div id="modal-manual" class="modal-overlay" style="display: none;">
-    <div class="modal-content" role="dialog" aria-modal="true">
-        <header class="modal-header">
-            <h3>Lançamento Manual</h3>
-            <button class="close-btn" onclick="fecharModal('modal-manual')">&times;</button>
-        </header>
-        <form method="POST" action="{{ url_for('criar_lancamento_manual') }}">
-            <div class="modal-body">
-                <div class="form-grid">
-                    <div class="form-group full-width">
-                        <label for="manual-profissional">Profissional</label>
-                        <select id="manual-profissional" name="id_user" required>
-                            <option value=""></option>
-                            {% for p in profissionais %}
-                                <option value="{{ p.id }}" {% if dados_clonados.id_user == p.id %}selected{% endif %}>
-                                    {{ p.nome_completo }}
-                                </option>
-                            {% endfor %}
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="manual-operadora">Operadora</label>
-                        <select id="manual-operadora" name="id_operadora" required>
-                            <option value="" disabled {% if not dados_clonados.id_operadora %}selected{% endif %}>-- Selecione --</option>
-                            {% for o in operadoras %}<option value="{{ o.id }}" {% if dados_clonados.id_operadora == o.id %}selected{% endif %}>{{ o.nome }}</option>{% endfor %}
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="manual-servico">Serviço</label>
-                        <select id="manual-servico" name="id_servico" required>
-                            <option value="" disabled {% if not dados_clonados.id_servico %}selected{% endif %}>-- Selecione --</option>
-                            {% for s in servicos %}<option value="{{ s.id }}" {% if dados_clonados.id_servico == s.id %}selected{% endif %}>{{ s.nome }}</option>{% endfor %}
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="manual-quantidade">Quantidade</label>
-                        <input type="number" id="manual-quantidade" name="quantidade" min="1" value="{{ dados_clonados.quantidade or '' }}" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="manual-uf">UF</label>
-                        <select id="manual-uf" name="uf_manual" required>
-                            <option value="" disabled {% if not dados_clonados.uf_manual %}selected{% endif %}>-- UF --</option>
-                            {% for uf_sigla, uf_nome in ufs %}<option value="{{ uf_sigla }}" {% if dados_clonados.uf_manual == uf_sigla %}selected{% endif %}>{{ uf_sigla }}</option>{% endfor %}
-                        </select>
-                    </div>
-
-                    <div class="form-group full-width">
-                        <label>Mês de Referência</label>
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-                            <select name="mes_manual" required>
-                                <option value="" disabled selected>-- Mês --</option>
-                                <option value="1">Janeiro</option><option value="2">Fevereiro</option><option value="3">Março</option><option value="4">Abril</option><option value="5">Maio</option><option value="6">Junho</option><option value="7">Julho</option><option value="8">Agosto</option><option value="9">Setembro</option><option value="10">Outubro</option><option value="11">Novembro</option><option value="12">Dezembro</option>
-                            </select>
-                            <select name="ano_manual" required>
-                                <option value="" disabled selected>-- Ano --</option>
-                                {% for ano in anos %}<option value="{{ ano }}">{{ ano }}</option>{% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                </div>
+<div id="modal-manual" class="modal-overlay" aria-hidden="true">
+  <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-manual-title">
+    <header class="modal-header">
+      <h3 id="modal-manual-title">Lançamento Manual</h3>
+      <button type="button" class="close-btn" aria-label="Fechar modal">&times;</button>
+    </header>
+    <form method="POST" action="{{ url_for('criar_lancamento_manual') }}" novalidate>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="form-group full-width">
+            <label for="manual-profissional">Profissional</label>
+            <select id="manual-profissional" name="id_user" required>
+              <option value="" disabled selected>-- Selecione o Profissional --</option>
+              {% for p in profissionais %}
+                <option value="{{ p.id }}" {% if dados_clonados and dados_clonados.id_user == p.id %}selected{% endif %}>{{ p.nome_completo }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="manual-operadora">Operadora</label>
+            <select id="manual-operadora" name="id_operadora" required>
+              <option value="" disabled {% if not dados_clonados or not dados_clonados.id_operadora %}selected{% endif %}>-- Selecione --</option>
+              {% for o in operadoras %}
+                <option value="{{ o.id }}" {% if dados_clonados and dados_clonados.id_operadora == o.id %}selected{% endif %}>{{ o.nome }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="manual-servico">Serviço</label>
+            <select id="manual-servico" name="id_servico" required>
+              <option value="" disabled {% if not dados_clonados or not dados_clonados.id_servico %}selected{% endif %}>-- Selecione --</option>
+              {% for s in servicos %}
+                <option value="{{ s.id }}" {% if dados_clonados and dados_clonados.id_servico == s.id %}selected{% endif %}>{{ s.nome }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="manual-quantidade">Quantidade</label>
+            <input type="number" id="manual-quantidade" name="quantidade" min="1" value="{{ dados_clonados.quantidade or '1' }}" required inputmode="numeric">
+          </div>
+          <div class="form-group">
+            <label for="manual-uf">UF</label>
+            <select id="manual-uf" name="uf_manual" required>
+              <option value="" disabled {% if not dados_clonados or not dados_clonados.uf_manual %}selected{% endif %}>-- UF --</option>
+              {% for uf_sigla, uf_nome in ufs %}
+                <option value="{{ uf_sigla }}" {% if dados_clonados and dados_clonados.uf_manual == uf_sigla %}selected{% endif %}>{{ uf_sigla }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group full-width">
+            <label>Mês de Referência</label>
+            <div class="form-grid" style="grid-template-columns:1fr 1fr">
+              <select name="mes_manual" required>
+                <option value="" disabled selected>-- Mês --</option>
+                <option value="1">Janeiro</option><option value="2">Fevereiro</option><option value="3">Março</option>
+                <option value="4">Abril</option><option value="5">Maio</option><option value="6">Junho</option>
+                <option value="7">Julho</option><option value="8">Agosto</option><option value="9">Setembro</option>
+                <option value="10">Outubro</option><option value="11">Novembro</option><option value="12">Dezembro</option>
+              </select>
+              <select name="ano_manual" required>
+                <option value="" disabled selected>-- Ano --</option>
+                {% for ano in anos %}<option value="{{ ano }}">{{ ano }}</option>{% endfor %}
+              </select>
             </div>
-                <footer class="modal-footer">
-                    <button type="button" class="btn-secondary" onclick="fecharModal('modal-manual')">Cancelar</button>
-                    <button type="submit" class="btn-primary">Adicionar Lançamento</button>
-                </footer>
-            </form>
+          </div>
         </div>
-    </div>
+      </div>
+      <footer class="modal-footer">
+        <button type="button" class="btn btn-secondary close-btn">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Adicionar Lançamento</button>
+      </footer>
+    </form>
+  </div>
+</div>
 
-    <div id="modal-importar" class="modal-overlay" style="display: none;">
-        <div class="modal-content" role="dialog" aria-modal="true">
-            <header class="modal-header">
-                <h3>Importar Planilha em Massa</h3>
-                <button class="close-btn" onclick="fecharModal('modal-importar')">&times;</button>
-            </header>
-            <form method="POST" action="{{ url_for('importar_lancamentos') }}" enctype="multipart/form-data">
-                <div class="modal-body">
-                    <div class="form-grid" style="grid-template-columns: 1fr; gap: 1.5rem;">
-                        <div class="form-group">
-                            <label for="operadora">1. Selecione a Operadora</label>
-                            <select id="operadora" name="id_operadora" required>
-                                <option value="" disabled selected>-- Operadora da Planilha --</option>
-                                {% for o in operadoras %}<option value="{{ o.id }}">{{ o.nome }}</option>{% endfor %}
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="servico">2. Selecione o Serviço</label>
-                            <select id="servico" name="id_servico" required>
-                                <option value="" disabled selected>-- Serviço a ser Lançado --</option>
-                                {% for s in servicos %}<option value="{{ s.id }}">{{ s.nome }}</option>{% endfor %}
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>3. Selecione o Mês de Referência</label>
-                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-                                <select name="mes_referencia" required>
-                                    <option value="" disabled selected>-- Mês --</option>
-                                    {% for i in range(1, 13) %}<option value="{{ i }}">{{ "%02d"|format(i) }}</option>{% endfor %}
-                                </select>
-                                <select name="ano_referencia" required>
-                                    <option value="" disabled selected>-- Ano --</option>
-                                    {% for ano in anos %}<option value="{{ ano }}">{{ ano }}</option>{% endfor %}
-                                </select>
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label for="arquivo">4. Selecione a Planilha</label>
-                            <input type="file" id="arquivo" name="arquivo_xls" accept=".xls, .xlsx, .pdf" required>
-                        </div>
-                    </div>
-                </div>
-                <footer class="modal-footer">
-                    <button type="button" class="btn-secondary" onclick="fecharModal('modal-importar')">Cancelar</button>
-                    <button type="submit" class="btn-primary">Processar e Importar</button>
-                </footer>
-            </form>
+<div id="modal-importar" class="modal-overlay" aria-hidden="true">
+  <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-importar-title">
+    <header class="modal-header">
+      <h3 id="modal-importar-title">Importar Planilha em Massa</h3>
+      <button type="button" class="close-btn" aria-label="Fechar modal">&times;</button>
+    </header>
+    <form method="POST" action="{{ url_for('importar_lancamentos') }}" enctype="multipart/form-data" novalidate>
+      <div class="modal-body">
+        <div class="form-grid" style="grid-template-columns:1fr;gap:1rem">
+          <div class="form-group">
+            <label for="operadora">1. Selecione a Operadora</label>
+            <select id="operadora" name="id_operadora" required>
+              <option value="" disabled selected>-- Operadora da Planilha --</option>
+              {% for o in operadoras %}<option value="{{ o.id }}">{{ o.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="servico">2. Selecione o Serviço</label>
+            <select id="servico" name="id_servico" required>
+              <option value="" disabled selected>-- Serviço a ser Lançado --</option>
+              {% for s in servicos %}<option value="{{ s.id }}">{{ s.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>3. Selecione o Mês de Referência</label>
+            <div class="form-grid" style="grid-template-columns:1fr 1fr">
+              <select name="mes_referencia" required>
+                <option value="" disabled selected>-- Mês --</option>
+                {% for i in range(1,13) %}<option value="{{ i }}">{{ "%02d"|format(i) }}</option>{% endfor %}
+              </select>
+              <select name="ano_referencia" required>
+                <option value="" disabled selected>-- Ano --</option>
+                {% for ano in anos %}<option value="{{ ano }}">{{ ano }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="arquivo">4. Selecione a Planilha</label>
+            <input type="file" id="arquivo" name="arquivo_xls" accept=".xls,.xlsx,.csv" required>
+          </div>
         </div>
+      </div>
+      <footer class="modal-footer">
+        <button type="button" class="btn btn-secondary close-btn">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Processar e Importar</button>
+      </footer>
+    </form>
+  </div>
+</div>
+
+<div id="modal-confirm" class="modal-overlay" aria-hidden="true">
+  <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title" style="max-width:460px">
+    <header class="modal-header">
+      <h3 id="modal-confirm-title">Confirmar Ação</h3>
+      <button type="button" class="close-btn" aria-label="Fechar modal">&times;</button>
+    </header>
+    <div class="modal-body">
+      <p id="modal-confirm-text">Tem certeza que deseja continuar?</p>
+      <div id="modal-confirm-extra" style="display:none; margin-top: 1rem;">
+        <label for="confirm-reason">Motivo:</label>
+        <textarea id="confirm-reason" rows="3" placeholder="Descreva o motivo" style="width: 100%;"></textarea>
+      </div>
     </div>
+    <footer class="modal-footer">
+      <button type="button" class="btn btn-secondary close-btn">Cancelar</button>
+      <button type="button" id="modal-confirm-btn" class="btn btn-primary">Confirmar</button>
+    </footer>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 {% endblock %}
 
 {% block scripts %}
-    <script>
-        // Inicialização do Select2 (sem alterações)
-        $(document).ready(function() {
-            $('#manual-profissional').select2({
-                placeholder: "Selecione ou digite um nome",
-                allowClear: true,
-                width: '100%',
-                dropdownParent: $('#modal-manual')
-            });
-        });
+<script>
+// IIFE para encapsular o código e evitar poluição do escopo global
+(function() {
+  'use strict';
 
-        // --- FUNÇÕES DE MODAL ATUALIZADAS ---
+  // AJUSTE: Todo o código JS está agora dentro deste evento para garantir
+  // que o DOM esteja pronto antes de qualquer manipulação.
+  document.addEventListener('DOMContentLoaded', () => {
 
-        function abrirModal(modalId) {
-            const modal = document.getElementById(modalId);
-            if (modal) {
-                // Primeiro, torna o modal "existente" na página com display:flex
-                modal.style.display = 'flex';
-                // Em seguida, após um instante, adiciona a classe 'visible' para iniciar a animação
-                setTimeout(() => {
-                    modal.classList.add('visible');
-                }, 10);
-            }
-        }
-// Função auxiliar para fazer chamadas ao backend
-function fetchAction(url, options = {}) {
-    options.method = options.method || 'POST';
-    options.headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    // ============================
+    // Constantes e Helpers
+    // ============================
+    const TOAST_VISIBLE_MS = 4000;
+    const $ = (selector, context = document) => context.querySelector(selector);
+    const $$ = (selector, context = document) => Array.from(context.querySelectorAll(selector));
+    const body = document.body;
+    const toastContainer = $('#toast-container');
 
-    fetch(url, options)
-        .then(response => response.json().then(data => ({ ok: response.ok, data })))
-        .then(({ ok, data }) => {
-            if (ok) {
-                alert(data.message || 'Ação realizada com sucesso!');
-                location.reload();
-            } else {
-                throw new Error(data.message || 'A ação falhou.');
-            }
-        })
-        .catch(error => {
-            console.error('Erro na ação:', error);
-            alert(error.message);
-        });
-}
-
-// Listener de cliques para os novos botões
-document.addEventListener('click', function(event) {
-    const btn = event.target.closest('button[data-lancamento-id]');
-    if (!btn) return;
-
-    const id = btn.dataset.lancamentoId;
-
-    if (btn.classList.contains('btn-concordar')) {
-        if (confirm('Tem a certeza que deseja concordar com este lançamento? Esta ação não pode ser desfeita.')) {
-            fetchAction(`/lancamento/concordar/${id}`);
-        }
+    // Inicializa ícones (se a biblioteca lucide estiver presente)
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+      try { lucide.createIcons(); } catch (e) { console.error("Falha ao criar ícones Lucide.", e); }
     }
-    else if (btn.classList.contains('btn-discordar')) {
-        const motivo = prompt('Por favor, informe o motivo da discordância:');
-        if (motivo && motivo.trim() !== '') {
-            fetchAction(`/lancamento/discordar/${id}`, {
-                body: JSON.stringify({ motivo: motivo })
-            });
-        }
-    }
-});
 
-// Adicione também este pequeno CSS para os novos status, se ainda não o fez
-const style = document.createElement('style');
-style.innerHTML = `
-    .status-badge.status-concordado { background-color: #0d6efd; color: white; }
-    .status-badge.status-discordado { background-color: #6c757d; color: white; }
-    .status-badge.status-pendente-de-ação { background-color: #fd7e14; color: white; }
-`;
-document.head.appendChild(style);
-        function fecharModal(modalId) {
-            const modal = document.getElementById(modalId);
-            if (modal) {
-                // Remove a classe para iniciar a animação de "saída"
-                modal.classList.remove('visible');
-                // Espera a animação terminar (300ms) antes de mudar o display para 'none'
-                setTimeout(() => {
-                    modal.style.display = 'none';
-                }, 300); // Este tempo deve ser o mesmo da transição no CSS
-            }
-        }
-
-        // Fecha os modais se o utilizador clicar fora da área de conteúdo
-        window.addEventListener('click', function(event) {
-            if (event.target.classList.contains('modal-overlay')) {
-                // Reutilizamos a função fecharModal para garantir a animação
-                fecharModal(event.target.id);
-            }
-        });
-        
-        // Bônus: Fechar modal com a tecla 'Escape'
-        document.addEventListener('keydown', function(event) {
-            if (event.key === 'Escape') {
-                document.querySelectorAll('.modal-overlay.visible').forEach(modal => {
-                    fecharModal(modal.id);
-                });
-            }
-        });
-        // Lógica para o Skeleton Loader na página de Lançamentos
-    const contentPlaceholder = document.querySelector('.content-placeholder');
-    if (contentPlaceholder) {
-        // SIMULAÇÃO: Espera 2 segundos para simular o carregamento de dados
-        setTimeout(() => {
-            contentPlaceholder.classList.add('content-loaded');
-        }, 2000); // Mude este valor para ver o efeito por mais ou menos tempo
+    // ============================
+    // 1. Toast (Notificações)
+    // ============================
+    function showToast(message, type = 'info') {
+      if (!toastContainer) return;
+      const toast = document.createElement('div');
+      toast.className = `toast ${type}`;
+      toast.textContent = message;
+      toast.setAttribute('role', 'alert');
+      toastContainer.appendChild(toast);
+      requestAnimationFrame(() => {
+        toast.classList.add('is-visible');
+      });
+      setTimeout(() => {
+        toast.classList.remove('is-visible');
+        toast.addEventListener('transitionend', () => toast.remove(), { once: true });
+      }, TOAST_VISIBLE_MS);
     }
-    </script>
+    window.showToast = showToast; // Expor globalmente se necessário
+
+    // ============================
+    // 2. Gerenciador de Modais
+    // ============================
+    const modalManager = (() => {
+      const open = (id) => {
+        const modal = document.getElementById(id);
+        if (!modal) return;
+        modal.classList.add('is-visible');
+        modal.setAttribute('aria-hidden', 'false');
+        body.style.overflow = 'hidden';
+      };
+      const close = (modal) => {
+        if (!modal) return;
+        modal.classList.remove('is-visible');
+        modal.setAttribute('aria-hidden', 'true');
+        if ($$('.modal-overlay.is-visible').length === 0) {
+          body.style.overflow = '';
+        }
+      };
+      const closeAll = () => $$('.modal-overlay.is-visible').forEach(close);
+      return { open, close, closeAll };
+    })();
+
+    body.addEventListener('click', (e) => {
+      const openBtn = e.target.closest('[data-modal-target]');
+      if (openBtn) modalManager.open(openBtn.dataset.modalTarget);
+
+      const closeBtn = e.target.closest('.close-btn');
+      if (closeBtn) modalManager.close(closeBtn.closest('.modal-overlay'));
+
+      if (e.target.classList.contains('modal-overlay')) modalManager.close(e.target);
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') modalManager.closeAll(); });
+
+    // ============================
+    // 3. Utilitário de Fetch (API)
+    // ============================
+    async function fetchAction(url, { method = 'POST', body = null } = {}) {
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        const response = await fetch(url, {
+          method,
+          headers,
+          body: body ? JSON.stringify(body) : null,
+          credentials: 'same-origin'
+        });
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.message || `Erro ${response.status}: ${response.statusText}`);
+        }
+        return { success: true, data };
+      } catch (err) {
+        console.error('[fetchAction Error]', err);
+        return { success: false, message: err.message || 'Falha na comunicação com o servidor.' };
+      }
+    }
+
+    // ============================
+    // 4. Modal de Confirmação Genérico
+    // ============================
+    const confirmModal = $('#modal-confirm');
+    if (confirmModal) {
+      const confirmBtn = $('#modal-confirm-btn');
+      let confirmCallback = null;
+
+      const showConfirmModal = ({ title, text, btnText = 'Confirmar', needsReason = false, callback }) => {
+        $('#modal-confirm-title').textContent = title;
+        $('#modal-confirm-text').textContent = text;
+        $('#modal-confirm-extra').style.display = needsReason ? 'block' : 'none';
+        $('#confirm-reason').value = '';
+        confirmBtn.textContent = btnText;
+        confirmCallback = callback;
+        modalManager.open('modal-confirm');
+      };
+
+      confirmBtn.addEventListener('click', () => {
+        const needsReason = $('#modal-confirm-extra').style.display === 'block';
+        const reason = $('#confirm-reason')?.value?.trim() || '';
+        if (needsReason && !reason) {
+          showToast('O motivo é obrigatório.', 'error');
+          return;
+        }
+        if (confirmCallback) {
+          Promise.resolve(confirmCallback(reason)).finally(() => modalManager.close(confirmModal));
+        }
+      });
+      window.showConfirmModal = showConfirmModal;
+    }
+
+    // ============================
+    // 5. Ações da Tabela (Excluir, Concordar, Discordar)
+    // ============================
+    const tableContainer = $('.table-container');
+    if (tableContainer) {
+      tableContainer.addEventListener('click', (e) => {
+        const button = e.target.closest('button[data-action]');
+        if (!button) return;
+
+        const { action, url, lancamentoId, itemId } = button.dataset;
+        switch (action) {
+          case 'confirm-delete': handleDelete(url, itemId); break;
+          case 'concordar': handleConcordar(url, lancamentoId); break;
+          case 'discordar': handleDiscordar(url, lancamentoId); break;
+        }
+      });
+    }
+
+    function handleDelete(url, itemId) {
+      window.showConfirmModal({
+        title: 'Excluir Lançamento',
+        text: 'Tem certeza que deseja excluir este lançamento? Esta ação não pode ser desfeita.',
+        btnText: 'Excluir',
+        callback: async () => {
+          const result = await fetchAction(url, { method: 'POST' });
+          if (result.success) {
+            showToast(result.data.message || 'Lançamento excluído.', 'success');
+            const row = $(`#lancamento-row-${itemId}`);
+            if (row) {
+              row.style.transition = 'opacity 0.3s ease';
+              row.style.opacity = '0';
+              setTimeout(() => row.remove(), 300);
+            }
+          } else {
+            showToast(result.message, 'error');
+          }
+        }
+      });
+    }
+
+    function handleConcordar(url, lancamentoId) {
+      window.showConfirmModal({
+        title: 'Concordar com Lançamento',
+        text: 'Tem certeza que deseja concordar com este lançamento?',
+        btnText: 'Concordar',
+        callback: async () => {
+          const result = await fetchAction(url, { method: 'POST' });
+          if (result.success) {
+            showToast(result.data.message || 'Ação registrada.', 'success');
+            updateRowStatus(lancamentoId, result.data.novo_status);
+          } else {
+            showToast(result.message, 'error');
+          }
+        }
+      });
+    }
+
+    function handleDiscordar(url, lancamentoId) {
+      window.showConfirmModal({
+        title: 'Discordar do Lançamento',
+        text: 'Por favor, informe o motivo da discordância abaixo.',
+        btnText: 'Enviar Discordância',
+        needsReason: true,
+        callback: async (motivo) => {
+          const result = await fetchAction(url, { method: 'POST', body: { motivo } });
+          if (result.success) {
+            showToast(result.data.message || 'Ação registrada.', 'success');
+            updateRowStatus(lancamentoId, result.data.novo_status, motivo);
+          } else {
+            showToast(result.message, 'error');
+          }
+        }
+      });
+    }
+
+    function updateRowStatus(lancamentoId, novoStatus, motivo = '') {
+      const row = $(`#lancamento-row-${lancamentoId}`);
+      if (!row) return;
+
+      const statusCell = $('.status-cell', row);
+      if (statusCell) {
+        const statusClassName = novoStatus.toLowerCase().replace(/ /g, '-');
+        statusCell.innerHTML = `
+          <span class="status-badge status-${statusClassName}" title="${motivo}">
+            ${novoStatus}
+          </span>
+        `;
+      }
+
+      const actionsCell = $('.actions-cell', row);
+      if (actionsCell) {
+        actionsCell.innerHTML = '<span>-</span>';
+      }
+    }
+    
+    // ============================
+    // 6. Ação: Gerar Extrato
+    // ============================
+    const btnExtrato = document.getElementById('btn-gerar-meu-extrato');
+    if (btnExtrato) {
+      btnExtrato.addEventListener('click', async () => {
+        btnExtrato.disabled = true;
+        const label = btnExtrato.querySelector('span');
+        const originalText = label?.textContent || '';
+        if (label) label.textContent = 'Gerando...';
+
+        try {
+          const response = await fetch("{{ url_for('api_tem_extrato_auditor') }}");
+          const result = await response.json();
+
+          if (result.tem_dados) {
+            const pdfUrl = "{{ url_for('extrato_profissional_pdf', profissional_id=current_user.id) }}";
+            window.open(pdfUrl, '_blank', 'noopener,noreferrer');
+          } else {
+            showToast('Você não possui lançamentos para gerar um extrato.', 'info');
+          }
+        } catch (error) {
+          console.error('Erro ao gerar extrato:', error);
+          showToast('Não foi possível gerar o extrato no momento.', 'error');
+        } finally {
+            btnExtrato.disabled = false;
+            if (label) label.textContent = originalText;
+        }
+      });
+    }
+
+  });
+})();
+</script>
 {% endblock %}

@@ -105,6 +105,9 @@
                                 {% if current_user.pode('ver_auditoria') %}
                                 <a href="{{ url_for('auditoria_page') }}" class="nav-item sub-item {% if request.endpoint == 'auditoria_page' %}active{% endif %}"><span>Trilha de Auditoria</span></a>
                                 {% endif %}
+                                {% if current_user.papel.nome == 'Administrador' %}
+    <a href="{{ url_for('gerenciar_mural') }}" class="nav-item sub-item {% if request.endpoint in ['gerenciar_mural', 'criar_noticia', 'editar_noticia'] %}active{% endif %}"><span>Mural de Notícias</span></a>
+    {% endif %}
                                 {% if current_user.pode('acessar_tudo') %}
         <a href="{{ url_for('configuracoes_page') }}" class="nav-item sub-item {% if request.endpoint == 'configuracoes_page' %}active{% endif %}"><span>Configurações</span></a>
     {% endif %}
@@ -170,7 +173,32 @@
     </footer>
         </div>
     </div>
-
+    {% if noticias_pendentes %}
+    <div id="modal-noticias" class="modal-overlay is-visible" style="z-index: 2000;">
+        <div class="modal-content" style="max-width: 700px;">
+            <header class="modal-header">
+                <h4><i data-lucide="megaphone"></i> Informativo Importante</h4>
+            </header>
+            <div class="modal-body" style="max-height: 60vh; overflow-y: auto;">
+                {% for noticia in noticias_pendentes %}
+                <article class="noticia-item mb-4 pb-3 border-bottom">
+                    <h5>{{ noticia.titulo }}</h5>
+                    <small class="text-muted">Publicado por {{ noticia.autor.nome_completo }} em {{ noticia.data_criacao.strftime('%d/%m/%Y') }}</small>
+                    <div class="noticia-conteudo mt-2">
+                        {{ noticia.conteudo | safe }}
+                    </div>
+                    <input type="hidden" class="noticia-id" value="{{ noticia.id }}">
+                </article>
+                {% endfor %}
+            </div>
+            <footer class="modal-footer">
+                <button id="btn-confirmar-leitura" class="btn btn-primary">
+                    <i data-lucide="check-check"></i> Li e estou ciente
+                </button>
+            </footer>
+        </div>
+    </div>
+    {% endif %}
     <div id="chat-bubble" class="chat-bubble">
         <i data-lucide="bot"></i>
     </div>
@@ -347,6 +375,45 @@ if (themeToggleBtn) {
             }
         });
     </script>
+    {% if noticias_pendentes %}
+    <script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const btnConfirmar = document.getElementById('btn-confirmar-leitura');
+        const modal = document.getElementById('modal-noticias');
+
+        if (btnConfirmar && modal) {
+            btnConfirmar.addEventListener('click', function() {
+                const noticiasIds = Array.from(modal.querySelectorAll('.noticia-id')).map(input => input.value);
+                
+                btnConfirmar.disabled = true;
+                btnConfirmar.textContent = 'Processando...';
+
+                const promessasDeConfirmacao = noticiasIds.map(id => {
+                    return fetch(`/mural/confirmar-leitura/${id}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' }
+                    }).then(response => {
+                        if (!response.ok) {
+                            console.error(`Falha ao confirmar notícia ${id}`);
+                        }
+                        return response.json();
+                    });
+                });
+
+                Promise.all(promessasDeConfirmacao).then(() => {
+                    modal.classList.remove('is-visible');
+                    setTimeout(() => modal.remove(), 300);
+                }).catch(err => {
+                    console.error('Erro ao processar confirmações:', err);
+                    alert('Ocorreu um erro. Por favor, tente novamente.');
+                    btnConfirmar.disabled = false;
+                    btnConfirmar.textContent = 'Li e estou ciente';
+                });
+            });
+        }
+    });
+    </script>
+    {% endif %}
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     {% block scripts %}{% endblock %}
