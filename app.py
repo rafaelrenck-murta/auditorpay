@@ -7,6 +7,7 @@ from flask_sqlalchemy import SQLAlchemy
 import pandas as pd
 from flask_migrate import Migrate
 from sqlalchemy import func
+from flask_login import current_user
 from flask_weasyprint import HTML, render_pdf
 from dateutil.relativedelta import relativedelta
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -25,6 +26,8 @@ from flask import current_app
 import pathlib
 import uuid
 from datetime import timedelta
+import time
+from collections import deque
 from flask import Response 
 from decimal import Decimal
 from flask import Response
@@ -42,6 +45,7 @@ from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField, SubmitField, BooleanField
 from wtforms.validators import DataRequired
 from sqlalchemy import not_
+from sqlalchemy import event
 load_dotenv()
 # LISTA DE ESTADOS BRASILEIROS PARA USAR NOS FORMULÁRIOS
 LISTA_UFS = [
@@ -61,7 +65,7 @@ app = Flask(__name__)
 # Lê os segredos a partir das variáveis de ambiente (do ficheiro .env)
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY')
 app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL')
-
+app.config['DATABASE_QUERY_TIMEOUT'] = 0.5 # Valor em segundos
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False 
 
 # --- INÍCIO DA SEÇÃO DE INICIALIZAÇÃO CORRIGIDA ---
@@ -83,7 +87,8 @@ db = SQLAlchemy(app, metadata=metadata)
 
 # 3. Finalmente, inicializa o Migrate com o objeto 'db' correto.
 migrate = Migrate(app, db)
-
+tempos_de_resposta = {}
+slow_queries_log = deque(maxlen=20)
 # --- FIM DA SEÇÃO CORRIGIDA ---
 # --- CONFIGURAÇÃO DO FLASK-LOGIN ---
 login_manager = LoginManager()
@@ -246,7 +251,8 @@ class User(db.Model, UserMixin):
     operadoras_acesso = db.relationship('Operadora', secondary=user_operadora_association, lazy='subquery', 
                                         backref=db.backref('usuarios_acesso', lazy=True))
     contratos = db.relationship('Contrato', backref='user', lazy=True)
-
+    inativado_em = db.Column(db.DateTime, nullable=True)
+    viu_tour_inicial = db.Column(db.Boolean, default=False, nullable=False)
     # --- MÉTODOS (sem os prints de debug) ---
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -312,6 +318,7 @@ class Operadora(db.Model):
     # ------------------------------------
 
     contratos = db.relationship('Contrato', backref='operadora', lazy=True)
+    inativado_em = db.Column(db.DateTime, nullable=True)
     
     def __repr__(self): 
         return f'<Operadora {self.nome}>'
@@ -320,8 +327,33 @@ class Servico(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     nome = db.Column(db.String(100), unique=True, nullable=False)
     contratos = db.relationship('Contrato', backref='servico', lazy=True)
+    inativado_em = db.Column(db.DateTime, nullable=True)
     def __repr__(self): return f'<Servico {self.nome}>'
-        
+class HistoricoAlteracao(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    
+    # Qual tabela foi modificada (ex: 'User', 'Operadora')
+    tabela_modificada = db.Column(db.String(50), nullable=False)
+    
+    # ID do registro que foi alterado
+    registro_id = db.Column(db.Integer, nullable=False)
+    
+    # Qual campo foi alterado (ex: 'email', 'nome_completo')
+    campo_alterado = db.Column(db.String(50), nullable=False)
+    
+    # Valores antes e depois da alteração
+    valor_antigo = db.Column(db.Text, nullable=True)
+    valor_novo = db.Column(db.Text, nullable=True)
+    
+    # Quem fez a alteração e quando
+    modificado_por_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    modificado_em = db.Column(db.DateTime, default=datetime.utcnow)
+
+    # Relacionamento para acessar o usuário que fez a alteração
+    modificado_por = db.relationship('User')
+
+    def __repr__(self):
+        return f'<Historico {self.tabela_modificada} ID:{self.registro_id} Campo:{self.campo_alterado}>'
 class Contrato(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     valor = db.Column(db.Float, nullable=False)
@@ -503,7 +535,52 @@ class Notificacao(db.Model):
 
     def __repr__(self):
         return f'<Notificacao para User {self.id_usuario}>'
+@app.before_request
+def antes_da_requisicao():
+    """Executado antes de CADA requisição. Guarda o tempo de início."""
+    # A variável g é um objeto especial do Flask para guardar dados temporários da requisição.
+    request.g_start_time = time.time()
 
+
+@app.after_request
+def depois_da_requisicao(response):
+    """Executado depois de CADA requisição. Calcula o tempo e armazena."""
+    # Apenas mede o tempo para rotas que realmente existem e não são para ficheiros estáticos
+    if hasattr(request, 'g_start_time') and request.endpoint and request.endpoint != 'static':
+        # Calcula o tempo decorrido em segundos
+        tempo_decorrido = time.time() - request.g_start_time
+        
+        endpoint = request.endpoint
+        
+        # Se for a primeira vez que vemos esta rota, cria um deque para ela
+        if endpoint not in tempos_de_resposta:
+            tempos_de_resposta[endpoint] = deque(maxlen=100) # Guarda os últimos 100 registos
+        
+        # Adiciona o novo tempo de resposta à lista daquela rota
+        tempos_de_resposta[endpoint].append(tempo_decorrido)
+        
+    return response
+
+def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    """Executado antes de qualquer query. Guarda o tempo de início."""
+    conn.info.setdefault('query_start_time', []).append(time.time())
+
+
+def after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    """Executado depois de qualquer query. Calcula a duração e regista se for lenta."""
+    total_time = time.time() - conn.info['query_start_time'].pop(-1)
+    
+    # Usa o timeout que já tínhamos configurado em app.config
+    query_timeout = current_app.config.get('DATABASE_QUERY_TIMEOUT', 0.5)
+
+    if total_time > query_timeout:
+        # Se a query for lenta, guardamos os detalhes na nossa lista global
+        slow_queries_log.append({
+            "statement": statement,
+            "parameters": parameters,
+            "duration": total_time,
+            "timestamp": datetime.utcnow()
+        })
 # --- 4. ROTAS DA APLICAÇÃO ---
 def registrar_log(acao, detalhes=''):
     """Cria e salva um novo registro de log de atividade de forma segura."""
@@ -1019,7 +1096,7 @@ def homepage():
     ).all()
     
     # --- 8. BUSCA DE DADOS PARA FILTROS ---
-    todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+    todas_operadoras = Operadora.query.filter_by(inativado_em=None).order_by(Operadora.nome).all()
     
     # --- DADOS PARA O GRÁFICO DE QUANTIDADE POR SERVIÇO ---
     dados_qtd_base = db.session.query(
@@ -1071,7 +1148,7 @@ def operadoras_page():
             flash(f'Ocorreu um erro: {e}', 'danger')
         return redirect(url_for('operadoras_page'))
     else:
-        todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+        todas_operadoras = Operadora.query.filter_by(inativado_em=None).order_by(Operadora.nome).all()
         return render_template('operadoras.html', operadoras=todas_operadoras)
 @app.route('/operadora/atualizar_metodo/<int:id>', methods=['POST'])
 @login_required
@@ -1118,7 +1195,7 @@ def servicos_page():
     # Lógica para MOSTRAR a lista de serviços (com paginação)
     else: # GET
         page = request.args.get('page', 1, type=int)
-        pagination = Servico.query.order_by(Servico.nome).paginate(
+        pagination = Servico.query.filter_by(inativado_em=None).order_by(Servico.nome).paginate(
             page=page, per_page=15, error_out=False
         )
         return render_template('servicos.html', pagination=pagination)
@@ -1128,36 +1205,98 @@ def servicos_page():
 @login_required
 def editar_servico(id):
     servico = Servico.query.get_or_404(id)
+    
+    # PASSO A: Captura o valor antigo para o histórico
+    nome_antigo = servico.nome
+    
+    # Pega o novo valor do formulário
     novo_nome = request.form.get('nome_servico')
 
+    # Validações (seu código original)
     if not novo_nome:
         flash('O nome do serviço não pode ser vazio.', 'danger')
         return redirect(url_for('servicos_page'))
 
-    # Verifica se o novo nome já existe em outro serviço
     servico_existente = Servico.query.filter(func.lower(Servico.nome) == func.lower(novo_nome), Servico.id != id).first()
     if servico_existente:
         flash(f'O nome "{novo_nome}" já está em uso por outro serviço.', 'danger')
         return redirect(url_for('servicos_page'))
     
     try:
+        # PASSO B: Atualiza o objeto
         servico.nome = novo_nome
+        
+        # PASSO C: Prepara e registra o dicionário de alterações
+        alteracoes = {
+            'nome': (nome_antigo, novo_nome)
+        }
+        # A função registrar_historico já verifica se os valores são diferentes
+        registrar_historico(servico, alteracoes)
+
         db.session.commit()
         flash('Serviço atualizado com sucesso!', 'success')
+
     except Exception as e:
         db.session.rollback()
         flash(f'Ocorreu um erro ao atualizar o serviço: {e}', 'danger')
 
     return redirect(url_for('servicos_page'))
+@app.route('/operadora/editar/<int:id>', methods=['POST'])
+@login_required
+def editar_operadora(id):
+    operadora = Operadora.query.get_or_404(id)
+    
+    # PASSO A: Captura os valores antigos
+    valores_antigos = {
+        'nome': operadora.nome,
+        'cnpj': operadora.cnpj,
+        'metodo_calculo': operadora.metodo_calculo
+    }
+    
+    # Pega os novos valores do formulário
+    novo_nome = request.form.get('nome_operadora')
+    novo_cnpj = request.form.get('cnpj_operadora')
+    novo_metodo = request.form.get('metodo_calculo')
 
+    # Validações
+    if not novo_nome:
+        flash('O nome da operadora não pode ser vazio.', 'danger')
+        return redirect(url_for('operadoras_page'))
 
+    operadora_existente = Operadora.query.filter(func.lower(Operadora.nome) == func.lower(novo_nome), Operadora.id != id).first()
+    if operadora_existente:
+        flash(f'O nome "{novo_nome}" já está em uso por outra operadora.', 'danger')
+        return redirect(url_for('operadoras_page'))
+        
+    try:
+        # PASSO B: Atualiza o objeto
+        operadora.nome = novo_nome
+        operadora.cnpj = novo_cnpj
+        operadora.metodo_calculo = novo_metodo
+
+        # PASSO C: Prepara e registra as alterações
+        valores_novos = {
+            'nome': operadora.nome,
+            'cnpj': operadora.cnpj,
+            'metodo_calculo': operadora.metodo_calculo
+        }
+        alteracoes = {campo: (valores_antigos[campo], valores_novos[campo]) for campo in valores_antigos}
+        registrar_historico(operadora, alteracoes)
+        
+        db.session.commit()
+        flash('Operadora atualizada com sucesso!', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao atualizar a operadora: {e}', 'danger')
+
+    return redirect(url_for('operadoras_page'))
 # 3. NOVA ROTA PARA EXCLUIR UM SERVIÇO
 @app.route('/servico/excluir/<int:id>', methods=['POST'])
 @login_required
 def excluir_servico(id):
     servico = Servico.query.get_or_404(id)
     
-    # Verificação de segurança: não permite excluir serviço se ele estiver em uso
+    # SUA VERIFICAÇÃO DE SEGURANÇA (MANTIDA, ESTÁ PERFEITA)
     contrato_associado = Contrato.query.filter_by(id_servico=id).first()
     lancamento_associado = Lancamento.query.filter_by(id_servico=id).first()
 
@@ -1165,15 +1304,67 @@ def excluir_servico(id):
         flash('Não é possível excluir este serviço, pois ele já está associado a contratos ou lançamentos.', 'danger')
         return redirect(url_for('servicos_page'))
 
+    # SE A VERIFICAÇÃO PASSAR, APLICAMOS A NOVA LÓGICA
     try:
-        db.session.delete(servico)
+        # LÓGICA ANTIGA (REMOVIDA): db.session.delete(servico)
+        
+        # NOVA LÓGICA "SOFT DELETE":
+        servico.inativado_em = datetime.utcnow()
+        
+        # NOVO: Registra a inativação no histórico
+        historico = HistoricoAlteracao(
+            tabela_modificada='Servico',
+            registro_id=servico.id,
+            campo_alterado='status',
+            valor_antigo='Ativo',
+            valor_novo='Inativado',
+            modificado_por_id=current_user.id
+        )
+        db.session.add(historico)
+
         db.session.commit()
-        flash('Serviço excluído com sucesso!', 'success')
+        # Mensagem de flash atualizada para refletir a nova ação
+        flash('Serviço enviado para a lixeira com sucesso!', 'success')
+
     except Exception as e:
         db.session.rollback()
-        flash(f'Ocorreu um erro ao excluir o serviço: {e}', 'danger')
+        flash(f'Ocorreu um erro ao enviar o serviço para a lixeira: {e}', 'danger')
         
     return redirect(url_for('servicos_page'))
+@app.route('/operadora/excluir/<int:id>', methods=['POST'])
+@login_required
+def excluir_operadora(id):
+    operadora = Operadora.query.get_or_404(id)
+    
+    # VERIFICAÇÃO DE SEGURANÇA (MESMO PADRÃO DO 'excluir_servico')
+    # Verifica se a operadora está em uso em algum contrato
+    contrato_associado = Contrato.query.filter_by(id_operadora=id).first()
+    if contrato_associado:
+        flash('Não é possível excluir esta operadora, pois ela já está associada a contratos.', 'danger')
+        return redirect(url_for('operadoras_page')) # Ajuste o nome da rota se necessário
+
+    # SE A VERIFICAÇÃO PASSAR, APLICAMOS A LÓGICA DE LIXEIRA
+    try:
+        operadora.inativado_em = datetime.utcnow()
+        
+        historico = HistoricoAlteracao(
+            tabela_modificada='Operadora',
+            registro_id=operadora.id,
+            campo_alterado='status',
+            valor_antigo='Ativo',
+            valor_novo='Inativado',
+            modificado_por_id=current_user.id
+        )
+        db.session.add(historico)
+
+        db.session.commit()
+        flash(f'Operadora "{operadora.nome}" enviada para a lixeira com sucesso!', 'success')
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Ocorreu um erro ao enviar a operadora para a lixeira: {e}', 'danger')
+        
+    return redirect(url_for('operadoras_page')) # Ajuste o nome da rota se necessário
 @app.route('/usuarios', methods=['GET', 'POST'])
 @login_required
 def usuarios_page():
@@ -1256,7 +1447,7 @@ def usuarios_page():
         # A lógica de filtros continua a mesma
         nome_filtro = request.args.get('nome')
         papel_id_filtro = request.args.get('id_papel', type=int)
-        query = User.query
+        query = User.query.filter_by(inativado_em=None)
 
         if nome_filtro:
             query = query.filter(User.nome_completo.ilike(f'%{nome_filtro}%'))
@@ -1272,7 +1463,7 @@ def usuarios_page():
 
         # Busca de dados para os formulários de filtro e criação (continua igual)
         todos_papeis = Papel.query.order_by(Papel.nome).all()
-        todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+        todas_operadoras = Operadora.query.filter_by(inativado_em=None).order_by(Operadora.nome).all()
         todas_permissoes = Permissao.query.order_by(Permissao.descricao).all()
         todos_bancos = Banco.query.order_by(Banco.nome).all()
         # 3. Enviamos o objeto 'pagination' completo para o template
@@ -1287,24 +1478,50 @@ def usuarios_page():
 def editar_usuario_page(id):
     user_para_editar = User.query.get_or_404(id)
     
+    # Garante que o usuário não possa editar a si mesmo se não tiver permissão
+    if user_para_editar == current_user and not current_user.pode('editar_proprio_usuario'):
+        # Ou se não for admin, etc. Adapte a regra conforme sua necessidade.
+        flash("Você não tem permissão para editar seu próprio perfil.", "warning")
+        return redirect(url_for('usuarios_page'))
+
     if request.method == 'POST':
-        # Atualiza os dados básicos do formulário
+        # =============================================================================
+        # PASSO A: Capturar o estado ANTERIOR do usuário para o histórico
+        # =============================================================================
+        valores_antigos = {
+            'nome_completo': user_para_editar.nome_completo,
+            'cpf': user_para_editar.cpf,
+            'email': user_para_editar.email,
+            'username': user_para_editar.username,
+            'id_papel': user_para_editar.id_papel,
+            'status': user_para_editar.status,
+            'id_banco': user_para_editar.id_banco,
+            'agencia': user_para_editar.agencia,
+            'conta': user_para_editar.conta,
+            'tipo_conta': user_para_editar.tipo_conta,
+            'chave_pix': user_para_editar.chave_pix,
+            'telefone': user_para_editar.telefone,
+            'observacao': user_para_editar.observacao,
+            'permissoes_extras': ",".join(sorted([str(p.id) for p in user_para_editar.permissoes_extras]))
+        }
+
+        # =============================================================================
+        # PASSO B: Atualizar o objeto com os novos dados do formulário (Sua lógica)
+        # =============================================================================
         user_para_editar.nome_completo = request.form['nome_completo']
         user_para_editar.cpf = request.form['cpf']
         user_para_editar.email = request.form['email']
         user_para_editar.username = request.form['username']
         user_para_editar.id_papel = request.form.get('id_papel', type=int)
         user_para_editar.status = request.form['status']
-
-        # --- ATUALIZAÇÃO AQUI: Salva o ID do banco e os outros dados ---
-        user_para_editar.id_banco = request.form.get('id_banco', type=int)
+        user_para_editar.id_banco = request.form.get('id_banco') if request.form.get('id_banco') else None
         user_para_editar.agencia = request.form.get('agencia')
         user_para_editar.conta = request.form.get('conta')
         user_para_editar.tipo_conta = request.form.get('tipo_conta')
         user_para_editar.chave_pix = request.form.get('chave_pix')
         user_para_editar.telefone = request.form.get('telefone')
         user_para_editar.observacao = request.form.get('observacao')
-
+        
         # Atualiza a senha apenas se um novo valor for fornecido
         password = request.form.get('password')
         if password:
@@ -1312,39 +1529,95 @@ def editar_usuario_page(id):
 
         # Atualiza as permissões extras
         ids_permissoes_selecionadas = request.form.getlist('permissoes_extras')
-        user_para_editar.permissoes_extras = []
+        user_para_editar.permissoes_extras.clear() # Forma mais segura de limpar
         for permissao_id in ids_permissoes_selecionadas:
             permissao = Permissao.query.get(int(permissao_id))
             if permissao:
                 user_para_editar.permissoes_extras.append(permissao)
+        
+        # =============================================================================
+        # PASSO C: Comparar valores antigos e novos para registrar no histórico
+        # =============================================================================
+        valores_novos = {
+            'nome_completo': user_para_editar.nome_completo,
+            'cpf': user_para_editar.cpf,
+            'email': user_para_editar.email,
+            'username': user_para_editar.username,
+            'id_papel': user_para_editar.id_papel,
+            'status': user_para_editar.status,
+            'id_banco': user_para_editar.id_banco,
+            'agencia': user_para_editar.agencia,
+            'conta': user_para_editar.conta,
+            'tipo_conta': user_para_editar.tipo_conta,
+            'chave_pix': user_para_editar.chave_pix,
+            'telefone': user_para_editar.telefone,
+            'observacao': user_para_editar.observacao,
+            'permissoes_extras': ",".join(sorted(ids_permissoes_selecionadas))
+        }
+        
+        # Cria um dicionário apenas com os campos que realmente mudaram
+        alteracoes = {campo: (valores_antigos[campo], valores_novos[campo]) for campo in valores_antigos if valores_antigos[campo] != valores_novos[campo]}
+        
+        # Adiciona a alteração de senha ao log, se houver
+        if password:
+            alteracoes['password'] = ('N/A', 'Senha Alterada')
 
         try:
+            # =========================================================================
+            # PASSO D: Chamar a função de registro ANTES do commit
+            # =========================================================================
+            if alteracoes: # Apenas registra se algo mudou
+                registrar_historico(user_para_editar, alteracoes)
+
             db.session.commit()
             flash('Usuário atualizado com sucesso!', 'success')
             return redirect(url_for('usuarios_page'))
+            
         except Exception as e:
             db.session.rollback()
             flash(f"Ocorreu um erro ao atualizar o usuário: {e}", 'danger')
-            return redirect(url_for('editar_usuario_page', id=id))
-
-    else: # Método GET
-        # --- ATUALIZAÇÃO AQUI: Busca a lista de bancos ---
-        todas_permissoes = Permissao.query.order_by(Permissao.descricao).all()
-        todos_papeis = Papel.query.order_by(Papel.nome).all()
-        todos_bancos = Banco.query.order_by(Banco.nome).all()
-        
-        return render_template('editar_usuario.html', 
-                               user=user_para_editar,
-                               papeis=todos_papeis,
-                               permissoes=todas_permissoes,
-                               bancos=todos_bancos)
-
-
+            # Não redireciona, permite que o usuário veja os dados e tente novamente
+            
+    # --- Lógica do GET (permanece a mesma) ---
+    todas_permissoes = Permissao.query.order_by(Permissao.descricao).all()
+    todos_papeis = Papel.query.order_by(Papel.nome).all()
+    todos_bancos = Banco.query.order_by(Banco.nome).all()
+    
+    return render_template('editar_usuario.html', 
+                           user=user_para_editar,
+                           papeis=todos_papeis,
+                           permissoes=todas_permissoes,
+                           bancos=todos_bancos)
+@app.route('/usuario/excluir/<int:id>', methods=['POST'])
+@login_required
+def excluir_usuario(id):
+    usuario = User.query.get_or_404(id)
+    
+    # LÓGICA ANTIGA (COMENTADA):
+    # db.session.delete(usuario)
+    
+    # NOVA LÓGICA "SOFT DELETE":
+    usuario.inativado_em = datetime.utcnow()
+    
+    # NOVO: Registra a inativação no histórico
+    historico = HistoricoAlteracao(
+        tabela_modificada='User',
+        registro_id=usuario.id,
+        campo_alterado='status',
+        valor_antigo='Ativo',
+        valor_novo='Inativado',
+        modificado_por_id=current_user.id
+    )
+    db.session.add(historico)
+    
+    db.session.commit()
+    flash('Usuário enviado para a lixeira com sucesso!', 'success')
+    return redirect(url_for('usuarios_page'))
 @app.route('/usuario/<int:id>')
 def detalhe_usuario_page(id):
     user = User.query.get_or_404(id)
     operadoras = Operadora.query.order_by(Operadora.nome).all()
-    servicos = Servico.query.order_by(Servico.nome).all()
+    servicos = Servico.query.filter_by(inativado_em=None).order_by(Servico.nome).all()
     valores_existentes = { 
         (c.id_operadora, c.id_servico): c.valor 
         for c in user.contratos 
@@ -1509,17 +1782,19 @@ def lancamentos_page():
 
     # --- 7. DADOS AUXILIARES PARA FORMULÁRIOS ---
     user_papel = getattr(getattr(current_user, 'papel', None), 'nome', None)
+    mostrar_o_tour = user_papel in ('Auditor', 'Faturista') and not current_user.viu_tour_inicial
     if user_papel in ('Auditor', 'Faturista'):
         profissionais = [current_user]
     else:
         profissionais = (
-            User.query.outerjoin(Papel)
-            .filter(Papel.nome != 'Administrador')
-            .order_by(User.nome_completo)
-            .all()
-        )
-    operadoras = Operadora.query.order_by(Operadora.nome).all()
-    servicos = Servico.query.order_by(Servico.nome).all()
+        User.query.filter_by(inativado_em=None)
+        .outerjoin(Papel)
+        .filter(Papel.nome != 'Administrador')
+        .order_by(User.nome_completo)
+        .all()
+    )
+    operadoras = Operadora.query.filter_by(inativado_em=None).order_by(Operadora.nome).all()
+    servicos = Servico.query.filter_by(inativado_em=None).order_by(Servico.nome).all()
     anos = list(range(datetime.now().year - 2, datetime.now().year + 2))
     dados_clonados = {
         'id_user': request.args.get('id_user', type=int),
@@ -1570,7 +1845,7 @@ def lancamentos_page():
         except Exception as e:
             app.logger.error(f"Erro ao calcular KPIs para o usuário {current_user.id}: {e}")
             kpis_auditor = None
-
+    print(f"DEBUG BACKEND: Papel='{user_papel}', Viu Tour={current_user.viu_tour_inicial}, Mostrar Tour={mostrar_o_tour}")
     # --- 8. RENDERIZAÇÃO FINAL ---
     return render_template(
         'lancamentos.html',
@@ -1583,7 +1858,8 @@ def lancamentos_page():
         dados_clonados=dados_clonados,
         kpis_auditor=kpis_auditor,
         noticias_pendentes=noticias_pendentes,
-    )
+        mostrar_tour=mostrar_o_tour,
+        user_papel=user_papel)
 
 
 def normalizar_texto(texto):
@@ -1924,8 +2200,8 @@ def financeiro_page():
         todos_profissionais = User.query.order_by(User.nome_completo).all()
     else:
         todos_profissionais = [current_user]
-    todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
-    todos_servicos = Servico.query.order_by(Servico.nome).all()
+    todas_operadoras = Operadora.query.filter_by(inativado_em=None).order_by(Operadora.nome).all()
+    todos_servicos = Servico.query.filter_by(inativado_em=None).order_by(Servico.nome).all()
 
     return render_template('financeiro.html', 
                            pagination=pagination, kpis=kpis,
@@ -2117,12 +2393,12 @@ def relatorios_page():
     lista_de_anos = range(ano_atual - 5, ano_atual + 2)
     
     if current_user.pode('acessar_financeiro'):
-        profissionais = User.query.order_by(User.nome_completo).all()
+        profissionais = User.query.filter_by(inativado_em=None).order_by(User.nome_completo).all()
     else:
         profissionais = [current_user]
         
-    operadoras = Operadora.query.order_by(Operadora.nome).all()
-    servicos = Servico.query.order_by(Servico.nome).all()
+    operadoras = Operadora.query.filter_by(inativado_em=None).order_by(Operadora.nome).all()
+    servicos = Servico.query.filter_by(inativado_em=None).order_by(Servico.nome).all()
 
     return render_template('relatorios.html',
                            profissionais=profissionais,
@@ -2209,6 +2485,68 @@ def exportar_relatorio_excel():
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         as_attachment=True,
         download_name=nome_ficheiro)
+@app.route('/lixeira')
+@login_required
+def lixeira_page():
+    # Garante que apenas administradores possam ver a lixeira
+    if not current_user.pode('gerir_usuarios'): # Ou 'acessar_tudo'
+        flash("Você não tem permissão para acessar esta página.", "danger")
+        return redirect(url_for('homepage'))
+
+    # Busca todos os usuários que foram "deletados" (soft delete)
+    usuarios_inativos = User.query.filter(User.inativado_em.isnot(None)).all()
+    
+    # Faz o mesmo para operadoras e serviços
+    operadoras_inativas = Operadora.query.filter(Operadora.inativado_em.isnot(None)).all()
+    servicos_inativos = Servico.query.filter(Servico.inativado_em.isnot(None)).all()
+
+    # Passa as três listas para o template renderizar
+    return render_template('lixeira.html', 
+                           usuarios=usuarios_inativos,
+                           operadoras=operadoras_inativas,
+                           servicos=servicos_inativos)
+@app.route('/lixeira/restaurar/<string:tipo>/<int:id>', methods=['POST'])
+@login_required
+def restaurar_item(tipo, id):
+    if not current_user.pode('gerir_usuarios'): # Ou 'acessar_tudo'
+        abort(403)
+
+    # Dicionário para mapear o 'tipo' da URL para o Model correspondente
+    model_map = {
+        'usuario': User,
+        'operadora': Operadora,
+        'servico': Servico
+    }
+    
+    Model = model_map.get(tipo)
+    if not Model:
+        flash("Tipo de item inválido.", "danger")
+        return redirect(url_for('lixeira_page'))
+
+    item = Model.query.get_or_404(id)
+    
+    try:
+        # A mágica acontece aqui: limpamos a data de inativação
+        item.inativado_em = None
+        
+        # Registra a restauração no histórico
+        historico = HistoricoAlteracao(
+            tabela_modificada=Model.__name__,
+            registro_id=item.id,
+            campo_alterado='status',
+            valor_antigo='Inativado',
+            valor_novo='Ativo',
+            modificado_por_id=current_user.id
+        )
+        db.session.add(historico)
+        db.session.commit()
+        flash(f'{Model.__name__} "{item.nome}" restaurado com sucesso!', 'success')
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Ocorreu um erro ao restaurar o item: {e}", "danger")
+
+    return redirect(url_for('lixeira_page'))
 @app.route('/relatorios/exportar_pdf')
 @login_required
 def exportar_relatorio_pdf():
@@ -2469,7 +2807,7 @@ def gerir_contratos_operadora(id_operadora):
         contratos_existentes = ContratoOperadora.query.filter_by(id_operadora=id_operadora).all()
         
         # Busca todos os serviços para popular o dropdown de "adicionar novo"
-        todos_servicos = Servico.query.order_by(Servico.nome).all()
+        todos_servicos = Servico.query.filter_by(inativado_em=None).order_by(Servico.nome).all()
 
         return render_template('contratos_operadora.html',
                                operadora=operadora,
@@ -2582,7 +2920,7 @@ def roi_page():
     # Busca os dados para os dropdowns
     ano_atual = datetime.now().year
     lista_de_anos = range(ano_atual - 2, ano_atual + 2)
-    todas_operadoras = Operadora.query.order_by(Operadora.nome).all()
+    todas_operadoras = Operadora.query.filter_by(inativado_em=None).order_by(Operadora.nome).all()
 
     return render_template('roi.html', 
                            busca_realizada=busca_realizada, 
@@ -4145,5 +4483,323 @@ def confirmar_leitura_noticia(noticia_id):
         db.session.commit()
 
     return jsonify({'success': True, 'message': 'Leitura confirmada.'})
+@app.route('/usuario/personificar/<int:id>', methods=['POST'])
+@login_required
+def personificar_usuario(id):
+    # 1. VERIFICAÇÃO DE PERMISSÃO: Apenas administradores podem personificar.
+    #    Use a permissão mais adequada. 'acessar_tudo' é uma boa escolha.
+    if not current_user.pode('acessar_tudo'):
+        flash("Você не tem permissão para executar esta ação.", "danger")
+        return redirect(url_for('usuarios_page'))
+
+    # 2. VERIFICAÇÃO DE SEGURANÇA: Busca o usuário a ser personificado.
+    user_para_personificar = User.query.get_or_404(id)
+
+    # 3. REGRAS DE NEGÓCIO: Impede que um admin personifique a si mesmo ou outro admin.
+    if user_para_personificar.id == current_user.id:
+        flash("Você не pode personificar a si mesmo.", "warning")
+        return redirect(url_for('usuarios_page'))
+    
+    if user_para_personificar.pode('acessar_tudo'):
+        flash("Não é permitido personificar outro administrador.", "warning")
+        return redirect(url_for('usuarios_page'))
+
+    # 4. A MÁGICA DA SESSÃO: Guarda o ID do admin original na sessão.
+    #    Esta é a nossa "chave de volta para casa".
+    session['original_user_id'] = current_user.id
+    
+    # 5. LOGOUT E LOGIN: Desloga o admin e loga como o novo usuário.
+    logout_user()
+    login_user(user_para_personificar, remember=True)
+    
+    # 6. AUDITORIA: Registra esta ação importante.
+    registrar_log('PERSONIFICACAO_INICIO', f'Iniciou personificação do usuário "{user_para_personificar.username}".')
+    db.session.commit()
+
+    flash(f"Você agora está a ver o sistema como {user_para_personificar.nome_completo}.", "info")
+    return redirect(url_for('homepage')) # Redireciona para a página inicial
+@app.route('/usuario/reverter_personificacao', methods=['POST'])
+@login_required
+def reverter_personificacao():
+    # 1. VERIFICAÇÃO: Checa se há um admin original guardado na sessão.
+    original_user_id = session.get('original_user_id')
+    
+    if not original_user_id:
+        flash("Nenhuma personificação ativa para reverter.", "danger")
+        return redirect(url_for('homepage'))
+
+    # 2. BUSCA O ADMIN ORIGINAL: Pega o usuário admin de volta.
+    admin_original = User.query.get(original_user_id)
+    if not admin_original:
+        # Se o admin original foi deletado, desloga o usuário por segurança.
+        session.pop('original_user_id', None)
+        logout_user()
+        flash("Erro: O usuário administrador original не foi encontrado. Sessão encerrada.", "danger")
+        return redirect(url_for('login_page'))
+        
+    # 3. REGISTRA A AÇÃO ANTES DE TROCAR
+    registrar_log('PERSONIFICACAO_FIM', f'Encerrou a personificação de "{current_user.username}".')
+
+    # 4. LOGOUT E LOGIN DE VOLTA: Desloga o usuário personificado e loga o admin.
+    logout_user()
+    login_user(admin_original)
+    
+    # 5. LIMPEZA DA SESSÃO: Remove a "chave de volta para casa".
+    session.pop('original_user_id', None)
+    
+    db.session.commit()
+    flash("Você voltou para a sua conta de administrador.", "success")
+    return redirect(url_for('usuarios_page')) # Volta para a lista de usuários
+@app.route('/usuario/marcar-tour-visto', methods=['POST'])
+@login_required
+def marcar_tour_visto():
+    """
+    API interna para marcar que o usuário logado completou o tour.
+    """
+    try:
+        user = User.query.get(current_user.id)
+        user.viu_tour_inicial = True
+        db.session.commit()
+        return jsonify({'success': True})
+    except Exception as e:
+        db.session.rollback()
+        print(f"ERRO ao marcar tour como visto: {e}")
+        return jsonify({'success': False, 'message': 'Erro no servidor'}), 500
+@app.route('/painel-de-saude')
+@login_required
+def painel_de_saude_page():
+    # Apenas administradores podem ver esta página
+    if not current_user.pode('acessar_tudo'):
+        abort(403)
+
+    # Lista de todas as verificações que vamos executar
+    verificacoes = [
+        verificar_conexao_db(),
+        verificar_dados_orfaos(),
+        verificar_tamanho_tabelas(),
+        verificar_lancamentos_inconsistentes(),
+        verificar_configs_essenciais(),
+        verificar_performance_rotas(),
+        verificar_queries_lentas(),
+    ]
+    # Verifica se há algum erro geral no sistema
+    saude_geral_ok = all(check['status'] == 'OK' for check in verificacoes)
+
+    return render_template('saude.html', 
+                           verificacoes=verificacoes, 
+                           saude_geral_ok=saude_geral_ok)
+@app.post("/mural/<int:noticia_id>/toggle")
+@login_required
+def toggle_status_noticia(noticia_id):
+    noticia = Noticia.query.get_or_404(noticia_id)
+    noticia.ativo = not noticia.ativo
+    db.session.commit()
+    flash(
+        f'Notícia "{noticia.titulo}" foi {"ativada" if noticia.ativo else "desativada"}.',
+        "success"
+    )
+    # volta pra lista (ou para ?next=)
+    next_url = request.args.get("next") or url_for("gerenciar_mural")
+    return redirect(next_url)
+def verificar_performance_rotas():
+    """Calcula o tempo médio de resposta das rotas monitorizadas."""
+    try:
+        if not tempos_de_resposta:
+            return {
+                'nome': 'Performance da Aplicação (Tempo de Resposta)',
+                'status': 'OK',
+                'detalhes': 'Ainda não há dados de performance para analisar. Navegue em algumas páginas.'
+            }
+        
+        detalhes_lista = []
+        status_geral = 'OK'
+        
+        for endpoint, tempos in tempos_de_resposta.items():
+            if tempos:
+                media_ms = (sum(tempos) / len(tempos)) * 1000
+                detalhes_lista.append(f"{endpoint}: {media_ms:.2f}ms")
+                
+                # AJUSTE AQUI: Ignora o próprio painel de saúde ao verificar lentidão
+                if media_ms > 500 and endpoint != 'painel_de_saude_page':
+                    status_geral = 'ATENÇÃO'
+
+        detalhes_str = " | ".join(detalhes_lista)
+        if status_geral == 'ATENÇÃO':
+             detalhes_str += " (Alerta: uma ou mais rotas estão lentas!)"
+
+        return {
+            'nome': 'Performance da Aplicação (Tempo de Resposta)',
+            'status': status_geral,
+            'detalhes': f'Tempo médio das últimas 100 requisições. {detalhes_str}'
+        }
+
+    except Exception as e:
+        return {
+            'nome': 'Performance da Aplicação (Tempo de Resposta)',
+            'status': 'ERRO',
+            'detalhes': f'Não foi possível analisar os dados de performance. Erro: {e}'
+        }
+def verificar_conexao_db():
+    """Verifica se a aplicação consegue conectar-se e executar uma query simples no banco de dados."""
+    try:
+        # Executa a query mais simples e rápida possível
+        db.session.execute(db.text('SELECT 1'))
+        return {
+            'nome': 'Conexão com Banco de Dados',
+            'status': 'OK',
+            'detalhes': 'A conexão com o banco de dados está a funcionar corretamente.'
+        }
+    except Exception as e:
+        return {
+            'nome': 'Conexão com Banco de Dados',
+            'status': 'ERRO',
+            'detalhes': f'Não foi possível conectar ou executar uma query no banco de dados. Erro: {e}'
+        }
+
+def verificar_dados_orfaos():
+    """
+    [VERSÃO FINAL OTIMIZADA] Verifica se existem registos órfãos de forma
+    altamente eficiente, evitando joins lentos.
+    """
+    try:
+        # 1. Busca todos os IDs de usuários válidos. Esta query é muito rápida.
+        ids_de_usuarios_validos = [row[0] for row in db.session.query(User.id).all()]
+        
+        # 2. Conta quantos lançamentos têm um id_user que NÃO está na lista de IDs válidos.
+        #    A operação 'not_in' é muito mais rápida que um 'outerjoin' para este caso.
+        lancamentos_orfaos = db.session.query(func.count(Lancamento.id)).filter(
+            not_(Lancamento.id_user.in_(ids_de_usuarios_validos))
+        ).scalar()
+
+        contratos_orfaos = db.session.query(func.count(Contrato.id)).filter(
+            not_(Contrato.id_user.in_(ids_de_usuarios_validos))
+        ).scalar()
+        
+        total_orfaos = lancamentos_orfaos + contratos_orfaos
+        
+        if total_orfaos > 0:
+            return {
+                'nome': 'Integridade dos Dados (Registos Órfãos)',
+                'status': 'ATENÇÃO',
+                'detalhes': f'Foram encontrados {total_orfaos} registos órfãos (lançamentos ou contratos ligados a usuários inexistentes). Recomenda-se investigação.'
+            }
+        else:
+            return {
+                'nome': 'Integridade dos Dados (Registos Órfãos)',
+                'status': 'OK',
+                'detalhes': 'Nenhum lançamento ou contrato órfão encontrado.'
+            }
+    except Exception as e:
+        return {
+            'nome': 'Integridade dos Dados (Registos Órfãos)',
+            'status': 'ERRO',
+            'detalhes': f'Ocorreu um erro ao executar a verificação de dados órfãos. Erro: {e}'
+        }
+def verificar_tamanho_tabelas():
+    """Verifica o número de registos nas tabelas mais importantes de forma otimizada."""
+    try:
+        # USA func.count() QUE É MUITO MAIS RÁPIDO QUE query.count()
+        total_usuarios = db.session.query(func.count(User.id)).scalar()
+        total_lancamentos = db.session.query(func.count(Lancamento.id)).scalar()
+        total_operadoras = db.session.query(func.count(Operadora.id)).scalar()
+        
+        detalhes = (
+            f"Usuários: {total_usuarios} | "
+            f"Lançamentos: {total_lancamentos} | "
+            f"Operadoras: {total_operadoras}"
+        )
+        
+        return {
+            'nome': 'Volume de Dados (Tabelas)',
+            'status': 'OK',
+            'detalhes': f'Monitorização do número de registos. {detalhes}.'
+        }
+    except Exception as e:
+        return {
+            'nome': 'Volume de Dados (Tabelas)',
+            'status': 'ERRO',
+            'detalhes': f'Não foi possível contar os registos nas tabelas. Erro: {e}'
+        }
+
+def verificar_lancamentos_inconsistentes():
+    """
+    [VERSÃO OTIMIZADA] Procura por estados de dados que não deveriam existir, 
+    usando uma query SQL direta para máxima performance.
+    """
+    try:
+        # Usamos db.text para segurança contra SQL Injection e executamos uma query crua.
+        # Esta contagem é geralmente muito mais rápida em tabelas grandes.
+        sql_query = db.text("SELECT COUNT(id) FROM lancamento WHERE status_aprovacao = 'Pago' AND data_aprovacao IS NULL")
+        pagos_sem_data = db.session.execute(sql_query).scalar()
+
+        if pagos_sem_data > 0:
+            return {
+                'nome': 'Consistência dos Lançamentos',
+                'status': 'ATENÇÃO',
+                'detalhes': f'Foram encontrados {pagos_sem_data} lançamentos marcados como "Pago" mas que não possuem data de aprovação/pagamento. Isto pode indicar um bug.'
+            }
+        else:
+            return {
+                'nome': 'Consistência dos Lançamentos',
+                'status': 'OK',
+                'detalhes': 'Nenhuma inconsistência encontrada nos status dos lançamentos.'
+            }
+    except Exception as e:
+        return {
+            'nome': 'Consistência dos Lançamentos',
+            'status': 'ERRO',
+            'detalhes': f'Ocorreu um erro ao verificar a consistência dos dados. Erro: {e}'
+        }
+
+def verificar_configs_essenciais():
+    """Verifica se as variáveis de ambiente essenciais foram carregadas."""
+    # Lista de variáveis de ambiente que o seu sistema PRECISA para funcionar
+    chaves_essenciais = ['SECRET_KEY', 'DATABASE_URL']
+    chaves_em_falta = [chave for chave in chaves_essenciais if not os.getenv(chave)]
+
+    if chaves_em_falta:
+        return {
+            'nome': 'Configurações de Ambiente',
+            'status': 'ERRO',
+            'detalhes': f'As seguintes variáveis de ambiente críticas não foram encontradas: {", ".join(chaves_em_falta)}. A aplicação pode não funcionar corretamente.'
+        }
+    else:
+        return {
+            'nome': 'Configurações de Ambiente',
+            'status': 'OK',
+            'detalhes': 'As variáveis de ambiente essenciais foram carregadas com sucesso.'
+        }
+def verificar_queries_lentas():
+    """Verifica se foram registadas queries lentas na nossa lista global."""
+    try:
+        if slow_queries_log:
+            # Pega a query mais recente da nossa lista como exemplo
+            query_exemplo = slow_queries_log[-1]
+            detalhes_exemplo = (
+                f"Exemplo recente: a query '{query_exemplo['statement'][:100]}...' "
+                f"demorou {query_exemplo['duration']*1000:.2f}ms."
+            )
+
+            return {
+                'nome': 'Performance do Banco de Dados (Queries Lentas)',
+                'status': 'ATENÇÃO',
+                'detalhes': f'Foram detetadas {len(slow_queries_log)} queries lentas recentemente. {detalhes_exemplo}'
+            }
+        else:
+            return {
+                'nome': 'Performance do Banco de Dados (Queries Lentas)',
+                'status': 'OK',
+                'detalhes': 'Nenhuma query lenta detetada recentemente.'
+            }
+            
+    except Exception as e:
+        return {
+            'nome': 'Performance do Banco de Dados (Queries Lentas)',
+            'status': 'ERRO',
+            'detalhes': f'Não foi possível analisar os dados de queries lentas. Erro: {e}'
+        }
+with app.app_context():
+    event.listen(db.engine, "before_cursor_execute", before_cursor_execute)
+    event.listen(db.engine, "after_cursor_execute", after_cursor_execute)
 if __name__ == '__main__':
     app.run(debug=True)

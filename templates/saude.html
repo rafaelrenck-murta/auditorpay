@@ -1,0 +1,118 @@
+{% extends 'base.html' %}
+
+{% block page_title %}Painel de Saúde do Sistema{% endblock %}
+
+{% block content %}
+<div class="health-dashboard">
+  <header class="page-header">
+    <div class="title-wrap">
+      <span class="icon-pill">
+        <i data-lucide="heart-pulse"></i>
+      </span>
+      <div>
+        <h1>Painel de Saúde do Sistema</h1>
+        <p class="subtitle">Visão consolidada do estado atual dos serviços e dependências.</p>
+      </div>
+    </div>
+    <div class="header-controls">
+      <a class="button outline" href="?"><i data-lucide="refresh-ccw"></i>Atualizar</a>
+      <a class="button btn-primary" href="#" onclick="window.print()"><i data-lucide="printer"></i>Exportar</a>
+    </div>
+  </header>
+
+  <section class="stat-card {{ 'is-approved' if saude_geral_ok else 'is-rejected' }}" aria-live="polite">
+    <div class="health-stat">
+      <i class="health-stat__icon" data-lucide="{{ 'shield-check' if saude_geral_ok else 'shield-alert' }}"></i>
+      <div class="health-stat__text">
+        <h2 class="health-stat__title">{{ 'Sistema Operacional' if saude_geral_ok else 'Atenção Necessária' }}</h2>
+        <p class="health-stat__desc">Status geral de todos os componentes monitorados.</p>
+      </div>
+      <span class="health-badge {{ 'ok' if saude_geral_ok else 'error' }}">{{ 'OK' if saude_geral_ok else 'ALERTA' }}</span>
+    </div>
+  </section>
+
+  <section class="health-toolbar" aria-label="legenda de status">
+    <div class="legend">
+      <span class="legend-dot ok"></span> Saudável
+      <span class="legend-dot error"></span> Com falhas
+    </div>
+  </section>
+
+  <div class="health-grid">
+    {% for check in verificacoes %}
+    <article class="health-card" data-status="{{ check.status }}">
+      <div class="health-accent {{ 'ok' if check.status == 'OK' else 'error' }}" aria-hidden="true"></div>
+      <header class="health-card__header">
+        <div class="left">
+          <i data-lucide="{{ 'check-circle' if check.status == 'OK' else 'x-circle' }}" class="status-icon {{ 'ok' if check.status == 'OK' else 'error' }}"></i>
+          <h3 class="health-card__title">{{ check.nome }}</h3>
+        </div>
+        <span class="health-badge {{ 'ok' if check.status == 'OK' else 'error' }}">{{ check.status }}</span>
+      </header>
+      <div class="health-card__body">
+        <p class="details">{{ check.detalhes }}</p>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</div>
+
+<style>
+  /* ===== Painel de Saúde – integrado ao Design System AURA ===== */
+  .health-dashboard .subtitle { color: var(--cor-texto-secundario); }
+  .health-dashboard .icon-pill { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; background: linear-gradient(135deg, var(--cor-primaria-sombra), rgba(0,0,0,0.04)); border: 1px solid var(--cor-borda); }
+  .health-dashboard .icon-pill [data-lucide] { width: 20px; height: 20px; color: var(--cor-primaria); }
+
+  /* Estatística Geral (usa .stat-card já existente) */
+  .health-stat { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1rem; }
+  .health-stat__icon { width: 48px; height: 48px; color: var(--cor-primaria); }
+  .stat-card.is-approved .health-stat__icon { color: var(--cor-sucesso); }
+  .stat-card.is-rejected .health-stat__icon { color: var(--cor-perigo); }
+  .health-stat__title { margin: 0; font-size: 1.25rem; }
+  .health-stat__desc { margin: .25rem 0 0; color: var(--cor-texto-secundario); }
+
+  /* Badge harmonizado com AURA */
+  .health-badge { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .6rem; border-radius: 999px; font-size: .8rem; font-weight: 700; border: 1px solid var(--cor-borda); background: var(--cor-fundo); }
+  .health-badge.ok { color: var(--cor-sucesso); background: var(--cor-sucesso-fundo); border-color: var(--cor-sucesso); }
+  .health-badge.error { color: var(--cor-perigo); background: var(--cor-perigo-fundo); border-color: var(--cor-perigo); }
+
+  /* Toolbar/Legenda */
+  .health-toolbar { display: flex; align-items: center; gap: .75rem; margin: .5rem 0 1rem; color: var(--cor-texto-secundario); }
+  .health-toolbar .legend { display: inline-flex; align-items: center; gap: 1rem; }
+  .legend-dot { width: .6rem; height: .6rem; border-radius: 999px; display: inline-block; }
+  .legend-dot.ok { background: var(--cor-sucesso); }
+  .legend-dot.error { background: var(--cor-perigo); }
+
+  /* Grid & Cards */
+  .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+  .health-card { position: relative; background: var(--cor-superficie); border: 1px solid var(--cor-borda); border-radius: var(--raio-borda); overflow: clip; transition: var(--transicao-padrao); }
+  .health-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,.08); }
+
+  .health-accent { position: absolute; inset: 0 0 auto 0; height: 4px; }
+  .health-accent.ok { background: linear-gradient(90deg, var(--cor-sucesso), rgba(25,135,84,0.35)); }
+  .health-accent.error { background: linear-gradient(90deg, var(--cor-perigo), rgba(220,53,69,0.35)); }
+
+  .health-card__header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .9rem 1rem .6rem; border-bottom: 1px solid var(--cor-borda); }
+  .health-card__header .left { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+  .status-icon { width: 20px; height: 20px; }
+  .status-icon.ok { color: var(--cor-sucesso); }
+  .status-icon.error { color: var(--cor-perigo); }
+  .health-card__title { margin: 0; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .health-card__body { padding: 1rem; }
+  .details { margin: 0; font-size: .95rem; color: var(--cor-texto-secundario); line-height: 1.5; }
+
+  /* Acessibilidade */
+  @media (prefers-reduced-motion: reduce) {
+    .health-card, .stat-card { transition: none !important; }
+  }
+</style>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.lucide && typeof window.lucide.replace === 'function') {
+      window.lucide.replace();
+    }
+  });
+</script>
+{% endblock %}

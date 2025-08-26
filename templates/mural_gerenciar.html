@@ -1,64 +1,156 @@
 {% extends 'base.html' %}
 
-{% block page_title %}
-    Gerenciar Mural de Notícias
-{% endblock %}
+{% block page_title %}Gerenciar Mural de Notícias{% endblock %}
 
 {% block content %}
-<header class="page-header">
-    <h1><i data-lucide="layout-list"></i> Gerenciar Mural de Notícias</h1>
+<div class="news-dashboard">
+  <header class="page-header">
+    <div class="title-wrap">
+      <span class="icon-pill"><i data-lucide="layout-list"></i></span>
+      <div>
+        <h1>Gerenciar Mural de Notícias</h1>
+        <p class="subtitle">Crie, edite e gerencie publicações internas.</p>
+      </div>
+    </div>
     <div class="header-controls">
-        <a href="{{ url_for('criar_noticia') }}" role="button" class="btn btn-primary">
-            <i data-lucide="plus-circle"></i> <span>Criar Nova Notícia</span>
-        </a>
+      <a href="{{ url_for('criar_noticia') }}" role="button" class="btn btn-primary">
+        <i data-lucide="plus-circle"></i>
+        <span>Criar Nova Notícia</span>
+      </a>
+      <a href="?" class="button outline"><i data-lucide="refresh-ccw"></i>Atualizar</a>
     </div>
-</header>
+  </header>
 
-<article class="data-list-card" style="margin-top: 1.25rem;">
+  <article class="data-list-card">
+    <header class="card-header">
+      <h3><i data-lucide="newspaper"></i> Notícias Publicadas</h3>
+      <form class="filter-form-header" method="GET" action="">
+        <div class="filter-group">
+          <label for="q">Buscar</label>
+          <input id="q" name="q" type="text" value="{{ request.args.get('q','') }}" placeholder="Título ou autor" />
+        </div>
+        <div class="filter-group">
+          <label for="status">Status</label>
+          <select id="status" name="status">
+            <option value="">Todos</option>
+            <option value="ativo" {{ 'selected' if request.args.get('status') == 'ativo' else '' }}>Ativas</option>
+            <option value="inativo" {{ 'selected' if request.args.get('status') == 'inativo' else '' }}>Inativas</option>
+          </select>
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-primary" type="submit"><i data-lucide="filter"></i> Filtrar</button>
+          <a class="button outline" href="{{ url_for('gerenciar_mural') }}"><i data-lucide="x"></i> Limpar</a>
+        </div>
+      </form>
+    </header>
+
     <div class="table-container">
-        <table>
-            <thead>
-                <tr>
-                    <th>Título</th>
-                    <th>Autor</th>
-                    <th>Data de Criação</th>
-                    <th class="text-center">Status</th>
-                    <th style="text-align: right;">Ações</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for noticia in noticias %}
-                <tr>
-                    <td><strong>{{ noticia.titulo }}</strong></td>
-                    <td>{{ noticia.autor.nome_completo }}</td>
-                    <td>{{ noticia.data_criacao.strftime('%d/%m/%Y às %H:%M') }}</td>
-                    <td class="text-center">
-                        {% if noticia.ativo %}
-                            <span class="status-badge status-aprovado">Ativa</span>
-                        {% else %}
-                            <span class="status-badge status-reprovado">Inativa</span>
-                        {% endif %}
-                    </td>
-                    <td class="actions-cell">
-                        <a href="{{ url_for('editar_noticia', noticia_id=noticia.id) }}" class="btn btn-sm btn-secondary" title="Editar">
-                            <i data-lucide="edit"></i>
-                        </a>
-                        <form method="POST" action="{{ url_for('excluir_noticia', noticia_id=noticia.id) }}" style="display: inline;" onsubmit="return confirm('Tem certeza que deseja excluir esta notícia? Esta ação não pode ser desfeita.');">
-                            <button type="submit" class="btn btn-sm btn-danger" title="Excluir">
-                                <i data-lucide="trash-2"></i>
-                            </button>
-                        </form>
-                    </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="5" style="text-align: center; padding: 2rem;">
-                        Nenhuma notícia encontrada. Clique em "Criar Nova Notícia" para começar.
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+      <table>
+        <thead>
+          <tr>
+            <th>Título</th>
+            <th>Autor</th>
+            <th>Data de Criação</th>
+            <th class="text-center">Status</th>
+            <th class="text-right">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for noticia in noticias %}
+          <tr style="--i: {{ loop.index0 }}">
+            <td>
+              <strong>{{ noticia.titulo }}</strong>
+              {% if noticia.resumo %}
+                <div class="muted ellipsis">{{ noticia.resumo }}</div>
+              {% endif %}
+            </td>
+            <td>
+              {{ noticia.autor.nome_completo or noticia.autor.username }}
+            </td>
+            <td>{{ noticia.data_criacao.strftime('%d/%m/%Y às %H:%M') }}</td>
+            <td class="text-center">
+              {% if noticia.ativo %}
+                <span class="status-badge status-aprovado">Ativa</span>
+              {% else %}
+                <span class="status-badge status-rejeitado">Inativa</span>
+              {% endif %}
+            </td>
+            <td class="actions-cell">
+              <a href="{{ url_for('editar_noticia', noticia_id=noticia.id) }}" class="btn btn-sm secondary" title="Editar">
+                <i data-lucide="edit"></i>
+              </a>
+              {% if noticia.ativo %}
+              <form method="POST" action="{{ url_for('toggle_status_noticia', noticia_id=noticia.id) }}" onsubmit="return confirm('Desativar esta notícia?');">
+                <button type="submit" class="btn btn-sm outline" title="Desativar">
+                  <i data-lucide="pause"></i>
+                </button>
+              </form>
+              {% else %}
+              <form method="POST" action="{{ url_for('toggle_status_noticia', noticia_id=noticia.id) }}" onsubmit="return confirm('Ativar esta notícia?');">
+                <button type="submit" class="btn btn-sm btn-success" title="Ativar">
+                  <i data-lucide="play"></i>
+                </button>
+              </form>
+              {% endif %}
+              <form method="POST" action="{{ url_for('excluir_noticia', noticia_id=noticia.id) }}" onsubmit="return confirm('Excluir esta notícia? Esta ação não pode ser desfeita.');">
+                <button type="submit" class="btn btn-sm btn-danger" title="Excluir">
+                  <i data-lucide="trash-2"></i>
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5">
+              <div class="empty-state">
+                <i data-lucide="megaphone"></i>
+                <div>
+                  <h4>Nenhuma notícia encontrada</h4>
+                  <p>Clique em <strong>Criar Nova Notícia</strong> para começar.</p>
+                </div>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-</article>
+
+    {% if pagination %}
+    <footer class="card-footer">
+      {{ pagination|safe }}
+    </footer>
+    {% endif %}
+  </article>
+</div>
+
+<style>
+  /* ===== Mural de Notícias – integrado ao Design System AURA ===== */
+  .news-dashboard .subtitle { color: var(--cor-texto-secundario); }
+  .news-dashboard .icon-pill { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; background: linear-gradient(135deg, var(--cor-primaria-sombra), rgba(0,0,0,0.04)); border: 1px solid var(--cor-borda); }
+  .news-dashboard .icon-pill [data-lucide] { width: 20px; height: 20px; color: var(--cor-primaria); }
+
+  .data-list-card { margin-top: 1.25rem; }
+  .data-list-card .ellipsis { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .data-list-card .muted { color: var(--cor-texto-secundario); font-size: .85em; margin-top: .15rem; }
+
+  /* Empty state elegante */
+  .empty-state { display: flex; align-items: center; gap: 1rem; justify-content: center; padding: 2rem 0; color: var(--cor-texto-secundario); }
+  .empty-state [data-lucide] { width: 22px; height: 22px; color: var(--cor-primaria); }
+  .empty-state h4 { margin: 0; color: var(--cor-texto-principal); }
+  .empty-state p { margin: .25rem 0 0; }
+
+  /* Ações compactas */
+  .actions-cell { gap: .35rem; }
+  .actions-cell .btn.btn-sm { padding: .45rem .55rem; }
+  .actions-cell .btn i { width: 18px; height: 18px; }
+</style>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.lucide && typeof window.lucide.replace === 'function') {
+      window.lucide.replace();
+    }
+  });
+</script>
 {% endblock %}

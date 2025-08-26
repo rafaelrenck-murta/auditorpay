@@ -2939,3 +2939,38 @@ table.table tbody tr:last-child td {
 .text-danger {
     color: #dc2626; /* Vermelho */
 }
+/* Estilo para o banner de personificação */
+.impersonation-banner {
+    background-color: #ffc107; /* Amarelo alerta */
+    color: #333;
+    padding: 0.75rem 1rem;
+    text-align: center;
+    font-weight: 500;
+    position: sticky;
+    top: 0;
+    z-index: 2000; /* Garante que fique acima de tudo */
+}
+.impersonation-banner .container {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+}
+.impersonation-banner form {
+    margin: 0;
+}
+.impersonation-banner button {
+    background-color: #333;
+    color: #fff;
+    border: none;
+    padding: 0.4rem 0.8rem;
+    border-radius: 5px;
+    cursor: pointer;
+    font-weight: 600;
+}
+.impersonation-banner button:hover {
+    background-color: #000;
+}
+[data-lucide], .lucide {
+    pointer-events: none;
+}

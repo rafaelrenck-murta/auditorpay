@@ -3,20 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    
-    <title>MurtaAuditorPay</title>
-    
-    <link rel="preconnect" href="https://fonts.googleapis.com">
+
+    <title>{% block page_title %}Dashboard{% endblock %} - AuditorPay</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
+
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/monthSelect/style.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/monthSelect/style.css">
-    
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/shepherd.js@10.0.1/dist/css/shepherd.css"/>
+
     <script>
       (function() {
         try {
@@ -30,126 +31,155 @@
         } catch (e) {}
       })();
     </script>
+
     {% block page_css %}{% endblock %}
 </head>
 
 <body>
+    <noscript>
+        <div style="padding:10px;background:#ffefc2;border-bottom:1px solid #f3d37a;text-align:center;">
+            Para uma melhor experiência, por favor, habilite o JavaScript no seu navegador.
+        </div>
+    </noscript>
+
+    {% if session.get('original_user_id') %}
+    <div class="impersonation-banner" role="region" aria-label="Aviso de personificação">
+        <div class="container">
+            <i data-lucide="alert-triangle" aria-hidden="true"></i>
+            <span>
+                Você está a ver o sistema como <strong>{{ current_user.nome_completo }}</strong>.
+            </span>
+            <form action="{{ url_for('reverter_personificacao') }}" method="POST">
+                <button type="submit">Voltar para a minha conta</button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
     {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-            <div class="flash-container">
-            {% for category, message in messages %}
-                <div class="alert alert-{{ category }}">
-                    <span>{{ message }}</span>
-                    <button class="close-alert" onclick="this.parentElement.style.display='none';">&times;</button>
-                </div>
-            {% endfor %}
+      {% if messages %}
+        <div class="flash-container" role="region" aria-label="Mensagens do sistema">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category|e }}" role="alert">
+              <span>{{ message }}</span>
+              <button class="close-alert" aria-label="Fechar alerta" onclick="this.parentElement.style.display='none';">&times;</button>
             </div>
-        {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
     {% endwith %}
 
     <div class="app-container">
-        <nav class="sidebar">
+        <nav class="sidebar" aria-label="Menu lateral">
             <div class="sidebar-top">
-    {% if current_user.is_authenticated and current_user.pode('acessar_dashboard') %}
-        <a href="{{ url_for('homepage') }}">
-            <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
-        </a>
-    {% elif current_user.is_authenticated %}
-        <a href="{{ url_for('lancamentos_page') }}">
-            <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
-        </a>
-    {% else %}
-        <a href="#">
-            <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
-        </a>
-    {% endif %}
-</div>
+                {# Lógica para definir a URL da homepage com base na permissão do usuário #}
+                {% set homepage_url =
+                    url_for('homepage') if current_user.is_authenticated and current_user.pode('acessar_dashboard')
+                    else (url_for('lancamentos_page') if current_user.is_authenticated else '#')
+                %}
+                <a href="{{ homepage_url }}">
+                    <img src="{{ url_for('static', filename='img/sua_logo.png') }}" alt="Logo da Empresa" class="sidebar-logo">
+                </a>
+            </div>
+
             <div class="sidebar-nav">
                 {% if current_user.is_authenticated %}
                     {% if current_user.pode('acessar_dashboard') %}
                         <a href="{{ url_for('homepage') }}" class="nav-item {% if request.endpoint == 'homepage' %}active{% endif %}">
-                            <i data-lucide="layout-dashboard"></i><h4>Dashboard</h4>
+                            <i data-lucide="layout-dashboard" aria-hidden="true"></i><span>Dashboard</span>
                         </a>
                     {% endif %}
                     {% if current_user.pode('lancar_repasse') or current_user.pode('ver_lancamentos') %}
-    <a href="{{ url_for('lancamentos_page') }}" class="nav-item {% if request.endpoint == 'lancamentos_page' %}active{% endif %}">
-        <i data-lucide="send-to-back"></i><h4>Lançar Repasse</h4>
-    </a>
-{% endif %}
+                        <a href="{{ url_for('lancamentos_page') }}" class="nav-item {% if request.endpoint == 'lancamentos_page' %}active{% endif %}">
+                            <i data-lucide="send-to-back" aria-hidden="true"></i><span>Lançar Repasse</span>
+                        </a>
+                    {% endif %}
                     {% if current_user.pode('acessar_financeiro') %}
                         <a href="{{ url_for('financeiro_page') }}" class="nav-item {% if request.endpoint == 'financeiro_page' %}active{% endif %}">
-                            <i data-lucide="trending-up"></i><h4>Financeiro</h4>
+                            <i data-lucide="trending-up" aria-hidden="true"></i><span>Financeiro</span>
                         </a>
                     {% endif %}
                     {% if current_user.pode('acessar_roi') %}
                         <a href="{{ url_for('roi_page') }}" class="nav-item {% if request.endpoint == 'roi_page' %}active{% endif %}">
-                            <i data-lucide="target"></i><h4>Análise de ROI</h4>
+                            <i data-lucide="target" aria-hidden="true"></i><span>Análise de ROI</span>
                         </a>
                     {% endif %}
                     {% if current_user.pode('acessar_relatorios') %}
                         <a href="{{ url_for('relatorios_page') }}" class="nav-item {% if request.endpoint == 'relatorios_page' %}active{% endif %}">
-                            <i data-lucide="file-text"></i><h4>Relatórios</h4>
+                            <i data-lucide="file-text" aria-hidden="true"></i><span>Relatórios</span>
                         </a>
                     {% endif %}
+
                     {% if current_user.pode('gerir_usuarios') %}
-                        <hr class="sidebar-divider">
-                        <details class="sidebar-submenu" {% if request.endpoint in ['usuarios_page', 'operadoras_page', 'servicos_page', 'auditoria_page'] %}open{% endif %}>
-                            <summary class="nav-item">
-                                <i data-lucide="sliders-horizontal"></i><h4>Gerência</h4>
-                                <i data-lucide="chevron-right" class="chevron-icon"></i>
+                        <hr class="sidebar-divider" aria-hidden="true">
+                        <details class="sidebar-submenu"
+                                {% if request.endpoint in ['usuarios_page','operadoras_page','servicos_page','auditoria_page','lixeira_page','configuracoes_page','gerenciar_mural','criar_noticia','editar_noticia'] %}open{% endif %}>
+                            <summary class="nav-item" aria-controls="submenu-gerencia" aria-expanded="true">
+                                <i data-lucide="sliders-horizontal" aria-hidden="true"></i><span>Gerência</span>
+                                <i data-lucide="chevron-right" class="chevron-icon" aria-hidden="true"></i>
                             </summary>
-                            <div class="submenu-items">
+                            <div id="submenu-gerencia" class="submenu-items">
                                 <a href="{{ url_for('usuarios_page') }}" class="nav-item sub-item {% if request.endpoint == 'usuarios_page' %}active{% endif %}"><span>Usuários</span></a>
                                 <a href="{{ url_for('operadoras_page') }}" class="nav-item sub-item {% if request.endpoint == 'operadoras_page' %}active{% endif %}"><span>Operadoras</span></a>
                                 <a href="{{ url_for('servicos_page') }}" class="nav-item sub-item {% if request.endpoint == 'servicos_page' %}active{% endif %}"><span>Serviços</span></a>
+
                                 {% if current_user.pode('ver_auditoria') %}
                                 <a href="{{ url_for('auditoria_page') }}" class="nav-item sub-item {% if request.endpoint == 'auditoria_page' %}active{% endif %}"><span>Trilha de Auditoria</span></a>
                                 {% endif %}
-                                {% if current_user.papel.nome == 'Administrador' %}
-    <a href="{{ url_for('gerenciar_mural') }}" class="nav-item sub-item {% if request.endpoint in ['gerenciar_mural', 'criar_noticia', 'editar_noticia'] %}active{% endif %}"><span>Mural de Notícias</span></a>
-    {% endif %}
+
+                                {% if current_user.papel and current_user.papel.nome == 'Administrador' %}
+                                <a href="{{ url_for('gerenciar_mural') }}" class="nav-item sub-item {% if request.endpoint in ['gerenciar_mural','criar_noticia','editar_noticia'] %}active{% endif %}"><span>Mural de Notícias</span></a>
+                                {% endif %}
+
+                                <a href="{{ url_for('lixeira_page') }}" class="nav-item sub-item {% if request.endpoint == 'lixeira_page' %}active{% endif %}"><span>Lixeira</span></a>
+
                                 {% if current_user.pode('acessar_tudo') %}
-        <a href="{{ url_for('configuracoes_page') }}" class="nav-item sub-item {% if request.endpoint == 'configuracoes_page' %}active{% endif %}"><span>Configurações</span></a>
-    {% endif %}
+                                <a href="{{ url_for('configuracoes_page') }}" class="nav-item sub-item {% if request.endpoint == 'configuracoes_page' %}active{% endif %}"><span>Configurações</span></a>
+                                {% endif %}
+                                {% if current_user.pode('acessar_tudo') %}
+    <a href="{{ url_for('configuracoes_page') }}" class="nav-item sub-item ..."><span>Configurações</span></a>
+    <a href="{{ url_for('painel_de_saude_page') }}" class="nav-item sub-item {% if request.endpoint == 'painel_de_saude_page' %}active{% endif %}"><span>Saúde do Sistema</span></a>
+{% endif %}
                             </div>
                         </details>
                     {% endif %}
                 {% endif %}
             </div>
+
             <div class="sidebar-footer">
-                {% if current_user.is_authenticated %} 
+                {% if current_user.is_authenticated %}
                 <div class="user-profile-section">
                     <div class="user-info">
                         <span class="user-name">{{ current_user.username }}</span>
                         <span class="user-role">{{ current_user.papel.nome if current_user.papel else 'Sem papel' }}</span>
                     </div>
-                    <a href="{{ url_for('logout_page') }}" class="logout-btn" aria-label="Sair"><i data-lucide="log-out"></i></a>
+                    <a href="{{ url_for('logout_page') }}" class="logout-btn" aria-label="Sair"><i data-lucide="log-out" aria-hidden="true"></i></a>
                 </div>
                 {% endif %}
-                <button id="theme-toggle" class="theme-toggle-btn">
-                    <i data-lucide="sun" class="icon-sun"></i>
-                    <i data-lucide="moon" class="icon-moon"></i>
-                    <span class="toggle-text">Mudar Tema</span>
+                <button id="theme-toggle" class="theme-toggle-btn" type="button" aria-pressed="false" aria-label="Mudar tema">
+                    <i data-lucide="sun" class="icon-sun" aria-hidden="true"></i>
+                    <i data-lucide="moon" class="icon-moon" aria-hidden="true"></i>
+                    <span class="sr-only">Mudar Tema</span>
                 </button>
             </div>
         </nav>
 
         <div class="main-panel">
-            <header class="top-header">
+            <header class="top-header" role="banner">
                 <div class="notification-wrapper">
-                    <button id="notification-bell" class="notification-bell">
-                        <i data-lucide="bell"></i>
-                        {% if count_nao_lidas > 0 %}
-                            <span class="notification-badge">{{ count_nao_lidas }}</span>
+                    <button id="notification-bell" class="notification-bell" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="notification-dropdown" aria-label="Notificações">
+                        <i data-lucide="bell" aria-hidden="true"></i>
+                        {% if (count_nao_lidas|default(0)) > 0 %}
+                            <span class="notification-badge" aria-label="{{ count_nao_lidas }} notificações não lidas">{{ count_nao_lidas }}</span>
                         {% endif %}
                     </button>
-                    <div id="notification-dropdown" class="notification-dropdown">
+                    <div id="notification-dropdown" class="notification-dropdown" role="menu" aria-label="Notificações">
                         <div class="dropdown-header">
                             <span>Notificações</span>
-                            <a href="#">Ver Todas</a>
+                            <a href="{{ url_for('notificacoes_page') }}">Ver Todas</a>
                         </div>
                         <ul class="notification-list">
-                            {% for notificacao in notificacoes_nao_lidas %}
+                            {% for notificacao in notificacoes_nao_lidas|default([]) %}
                                 <li>
                                     <a href="{{ url_for('marcar_notificacao_lida', id=notificacao.id) }}">
                                         <p>{{ notificacao.mensagem }}</p>
@@ -167,17 +197,19 @@
             <main class="main-content">
                 {% block content %}{% endblock %}
             </main>
+
             <footer class="app-footer">
-        <p>&copy; {{ now.year }} AuditorPay. Todos os direitos reservados.</p>
-        <p>Desenvolvido por Equipe de TI</p>
-    </footer>
+                <p>&copy; {{ now.year }} AuditorPay. Todos os direitos reservados.</p>
+                <p>Desenvolvido por Equipe de TI</p>
+            </footer>
         </div>
     </div>
+
     {% if noticias_pendentes %}
-    <div id="modal-noticias" class="modal-overlay is-visible" style="z-index: 2000;">
+    <div id="modal-noticias" class="modal-overlay is-visible" style="z-index: 2000;" role="dialog" aria-modal="true" aria-labelledby="titulo-informativo">
         <div class="modal-content" style="max-width: 700px;">
             <header class="modal-header">
-                <h4><i data-lucide="megaphone"></i> Informativo Importante</h4>
+                <h4 id="titulo-informativo"><i data-lucide="megaphone" aria-hidden="true"></i> Informativo Importante</h4>
             </header>
             <div class="modal-body" style="max-height: 60vh; overflow-y: auto;">
                 {% for noticia in noticias_pendentes %}
@@ -185,6 +217,8 @@
                     <h5>{{ noticia.titulo }}</h5>
                     <small class="text-muted">Publicado por {{ noticia.autor.nome_completo }} em {{ noticia.data_criacao.strftime('%d/%m/%Y') }}</small>
                     <div class="noticia-conteudo mt-2">
+                        {# ATENÇÃO: O filtro |safe pode ser um risco de segurança (XSS) se o conteúdo não for sanitizado no backend. #}
+                        {# Use uma biblioteca como 'Bleach' no seu código Python para limpar o HTML antes de salvar no banco de dados. #}
                         {{ noticia.conteudo | safe }}
                     </div>
                     <input type="hidden" class="noticia-id" value="{{ noticia.id }}">
@@ -192,20 +226,21 @@
                 {% endfor %}
             </div>
             <footer class="modal-footer">
-                <button id="btn-confirmar-leitura" class="btn btn-primary">
-                    <i data-lucide="check-check"></i> Li e estou ciente
+                <button id="btn-confirmar-leitura" class="btn btn-primary" type="button">
+                    <i data-lucide="check-check" aria-hidden="true"></i> Li e estou ciente
                 </button>
             </footer>
         </div>
     </div>
     {% endif %}
-    <div id="chat-bubble" class="chat-bubble">
-        <i data-lucide="bot"></i>
+
+    <div id="chat-bubble" class="chat-bubble" role="button" tabindex="0" aria-controls="chat-window" aria-expanded="false" aria-label="Abrir assistente">
+        <i data-lucide="bot" aria-hidden="true"></i>
     </div>
-    <div id="chat-window" class="chat-window">
+    <div id="chat-window" class="chat-window" role="dialog" aria-modal="false" aria-labelledby="chat-title" hidden>
         <div class="chat-header">
-            <h3>Assistente AuditorPay</h3>
-            <button id="chat-close-btn">&times;</button>
+            <h3 id="chat-title">Assistente AuditorPay</h3>
+            <button id="chat-close-btn" type="button" aria-label="Fechar">&times;</button>
         </div>
         <div id="chat-messages" class="chat-messages">
             <div class="message-bubble ai-bubble">
@@ -213,210 +248,255 @@
             </div>
         </div>
         <div class="chat-input-area">
-            <input type="text" id="chat-input" placeholder="Pergunte algo ou digite um comando...">
-            <button id="chat-send-btn"><i data-lucide="send"></i></button>
+            <input type="text" id="chat-input" placeholder="Pergunte algo..." aria-label="Mensagem do chat">
+            <button id="chat-send-btn" type="button" aria-label="Enviar mensagem"><i data-lucide="send" aria-hidden="true"></i></button>
         </div>
     </div>
 
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script>
-    (function() {
-        // --- CONFIGURAÇÃO ---
-        // Tempo em minutos. Mude aqui se precisar de um tempo diferente.
-        const TEMPO_EM_MINUTOS = 30;
-        // Converte minutos para milissegundos
-        const TEMPO_LIMITE_MS = TEMPO_EM_MINUTOS * 60 * 1000;
-        
-        // Variável para guardar o nosso cronômetro
-        let cronometroDeInatividade;
+    <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-        // Função que efetivamente faz o logout
-        function fazerLogout() {
-            // Apenas para depuração, você pode ver esta mensagem no console do navegador (F12)
-            console.log(`Usuário inativo por ${TEMPO_EM_MINUTOS} minutos. A deslogar...`);
-            
-            // Redireciona para a sua rota de logout do Flask.
-            // O url_for garante que o link estará sempre correto.
-            window.location.href = "{{ url_for('logout_page') }}";
-        }
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js" defer></script>
+    <script id="lucide-script" src="https://unpkg.com/lucide@latest" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/monthSelect/index.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/shepherd.js@10.0.1/dist/js/shepherd.min.js" defer></script>
 
-        // Função que ZERA e REINICIA o cronômetro
-        function reiniciarCronometro() {
-            // Limpa o cronômetro que estava a correr antes
-            clearTimeout(cronometroDeInatividade);
-            
-            // Inicia um novo cronômetro que, se chegar ao fim, chamará a função de logout
-            cronometroDeInatividade = setTimeout(fazerLogout, TEMPO_LIMITE_MS);
-        }
-
-        // Esta função é o ponto de partida. Ela adiciona os "escutadores" de atividade.
-        function iniciarMonitoramento() {
-            // Lista de eventos que consideraremos como "atividade do usuário"
-            const eventosDeAtividade = [
-                'mousemove',  // Mexer o rato
-                'mousedown',  // Clicar com o rato
-                'keypress',   // Pressionar uma tecla
-                'scroll',     // Rolar a página
-                'touchstart'  // Toque em ecrãs touch
-            ];
-
-            // Adiciona um "escutador" para cada evento. Qualquer um deles vai reiniciar o cronómetro.
-            eventosDeAtividade.forEach(function(evento) {
-                window.addEventListener(evento, reiniciarCronometro);
-            });
-
-            // Inicia o cronômetro pela primeira vez quando a página carrega
-            reiniciarCronometro();
-        }
-
-        // Chama a função principal para começar a monitorizar a atividade
-        iniciarMonitoramento();
-
-    })();
-    </script>
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            // 1. Ativação dos ícones Lucide
-            if (typeof lucide !== 'undefined') {
-                lucide.createIcons();
+    // IIFE (Immediately Invoked Function Expression) para criar um escopo isolado e evitar poluir o escopo global.
+    (function() {
+        'use strict'; // Habilita o modo estrito do JavaScript para um código mais seguro.
+
+        // Aguarda o DOM estar completamente carregado antes de executar os scripts de manipulação.
+        document.addEventListener('DOMContentLoaded', () => {
+            // Funções utilitárias para selecionar elementos do DOM
+            const $ = (sel, ctx=document) => ctx.querySelector(sel);
+            const $$ = (sel, ctx=document) => Array.from(ctx.querySelectorAll(sel));
+            const body = document.body;
+
+            // --- INICIALIZAÇÃO ROBUSTA DOS ÍCONES LUCIDE ---
+            const lucideScript = $('#lucide-script');
+            const initializeIcons = () => {
+                if (window.lucide && typeof lucide.createIcons === 'function') {
+                    try {
+                        lucide.createIcons();
+                    } catch (e) {
+                        console.error('Falha ao criar ícones Lucide.', e);
+                    }
+                }
+            };
+            if (lucideScript) {
+                lucideScript.addEventListener('load', initializeIcons);
+                // Verificação extra caso o script já tenha sido carregado do cache
+                if (window.lucide) {
+                    initializeIcons();
+                }
             }
-            
-             // 2. Lógica para o Toggle de Tema
-const themeToggleBtn = document.getElementById('theme-toggle');
-if (themeToggleBtn) {
-    const htmlElement = document.documentElement; // Usamos <html> como referência
+            // --- FIM DA CORREÇÃO DOS ÍCONES ---
 
-    const updateIcons = (theme) => {
-        const iconSun = document.querySelector('.icon-sun');
-        const iconMoon = document.querySelector('.icon-moon');
-        if (iconSun) iconSun.style.display = theme === 'light' ? 'none' : 'inline-block';
-        if (iconMoon) iconMoon.style.display = theme === 'dark' ? 'none' : 'inline-block';
-    };
-
-    // Garante que os ícones corretos apareçam ao carregar a página
-    updateIcons(htmlElement.getAttribute('data-theme'));
-
-    // Adiciona o evento de clique para MUDAR o tema
-    themeToggleBtn.addEventListener('click', () => {
-        let currentTheme = htmlElement.getAttribute('data-theme');
-        let newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-        htmlElement.setAttribute('data-theme', newTheme);
-        localStorage.setItem('theme', newTheme);
-        updateIcons(newTheme);
-    });
-}
-            // 3. Lógica do Dropdown de Notificações
-            const bell = document.getElementById('notification-bell');
-            const dropdown = document.getElementById('notification-dropdown');
-            if (bell && dropdown) {
-                bell.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    dropdown.classList.toggle('show');
+            // Lógica para o botão de troca de tema (claro/escuro).
+            const themeToggleBtn = $('#theme-toggle');
+            if (themeToggleBtn) {
+                const htmlEl = document.documentElement;
+                const updateIcons = (theme) => {
+                    const iconSun = $('.icon-sun', themeToggleBtn);
+                    const iconMoon = $('.icon-moon', themeToggleBtn);
+                    if (iconSun) iconSun.style.display = theme === 'light' ? 'none' : 'inline-block';
+                    if (iconMoon) iconMoon.style.display = theme === 'dark' ? 'none' : 'inline-block';
+                };
+                updateIcons(htmlEl.getAttribute('data-theme'));
+                themeToggleBtn.addEventListener('click', () => {
+                    const newTheme = htmlEl.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+                    htmlEl.setAttribute('data-theme', newTheme);
+                    localStorage.setItem('theme', newTheme);
+                    updateIcons(newTheme);
+                    themeToggleBtn.setAttribute('aria-pressed', newTheme === 'dark');
                 });
-                window.addEventListener('click', (event) => {
-                    if (!bell.contains(event.target) && !dropdown.contains(event.target)) {
+            }
+
+            // Lógica para o menu dropdown de notificações.
+            const bell = $('#notification-bell');
+            const dropdown = $('#notification-dropdown');
+            if (bell && dropdown) {
+                bell.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const isOpen = dropdown.classList.toggle('show');
+                    bell.setAttribute('aria-expanded', isOpen);
+                });
+                window.addEventListener('click', (ev) => {
+                    if (!bell.contains(ev.target) && !dropdown.contains(ev.target)) {
                         dropdown.classList.remove('show');
+                        bell.setAttribute('aria-expanded', 'false');
                     }
                 });
             }
-            // --- LÓGICA PARA ATIVAR TODOS OS SELECTS PESQUISÁVEIS ---
-            // Esta verificação garante que jQuery e Select2 foram carregados
-            if (typeof $ !== 'undefined' && $.fn.select2) {
-            // Encontra todos os elementos <select> com a classe 'select2-searchable'
-            $('.select2-searchable').select2({
-            placeholder: "Selecione ou digite para pesquisar...",
-            allowClear: true,
-            width: 'style' // Ajusta a largura ao elemento pai, mantendo o estilo
-            });
-}
-            // 4. Lógica do Chat de IA
-            const chatBubble = document.getElementById('chat-bubble');
-            const chatWindow = document.getElementById('chat-window');
-            const chatCloseBtn = document.getElementById('chat-close-btn');
-            const chatMessages = document.getElementById('chat-messages');
-            const chatInput = document.getElementById('chat-input');
-            const chatSendBtn = document.getElementById('chat-send-btn');
-            if (chatBubble) {
-                chatBubble.addEventListener('click', () => {
-                    chatWindow.classList.toggle('show');
-                });
-                chatCloseBtn.addEventListener('click', () => {
-                    chatWindow.classList.remove('show');
-                });
-                const sendMessage = async () => {
-                    const messageText = chatInput.value.trim();
-                    if (messageText === '') return;
-                    const userBubble = document.createElement('div');
-                    userBubble.classList.add('message-bubble', 'user-bubble');
-                    userBubble.innerHTML = `<p>${messageText}</p>`;
-                    chatMessages.appendChild(userBubble);
 
-                    chatInput.value = '';
-                    chatMessages.scrollTop = chatMessages.scrollHeight;
-                    const response = await fetch("{{ url_for('processar_chat') }}", {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ message: messageText })
-                    });
-                    const data = await response.json();
-                    const aiBubble = document.createElement('div');
-                    aiBubble.classList.add('message-bubble', 'ai-bubble');
-                    aiBubble.innerHTML = `<p>${data.reply}</p>`;
-                    chatMessages.appendChild(aiBubble);
-                    chatMessages.scrollTop = chatMessages.scrollHeight;
-                };
-                chatSendBtn.addEventListener('click', sendMessage);
-                chatInput.addEventListener('keydown', (event) => {
-                    if (event.key === 'Enter') sendMessage();
+            // Inicializa a biblioteca Select2 para selects com busca.
+            if (typeof jQuery !== 'undefined' && jQuery.fn.select2) {
+                jQuery('.select2-searchable').select2({
+                    placeholder: "Selecione ou digite para pesquisar...",
+                    allowClear: true,
+                    width: 'style'
                 });
             }
-        });
-    </script>
-    {% if noticias_pendentes %}
-    <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        const btnConfirmar = document.getElementById('btn-confirmar-leitura');
-        const modal = document.getElementById('modal-noticias');
 
-        if (btnConfirmar && modal) {
-            btnConfirmar.addEventListener('click', function() {
-                const noticiasIds = Array.from(modal.querySelectorAll('.noticia-id')).map(input => input.value);
-                
-                btnConfirmar.disabled = true;
-                btnConfirmar.textContent = 'Processando...';
+            // Lógica do Chat
+            const chatBubble = $('#chat-bubble');
+            const chatWindow = $('#chat-window');
+            if (chatBubble && chatWindow) {
+                const chatCloseBtn = $('#chat-close-btn');
+                const chatMessages = $('#chat-messages');
+                const chatInput = $('#chat-input');
+                const chatSendBtn = $('#chat-send-btn');
 
-                const promessasDeConfirmacao = noticiasIds.map(id => {
-                    return fetch(`/mural/confirmar-leitura/${id}`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' }
-                    }).then(response => {
-                        if (!response.ok) {
-                            console.error(`Falha ao confirmar notícia ${id}`);
-                        }
-                        return response.json();
+                const toggleChat = (show) => {
+                    const isOpen = typeof show === 'boolean' ? show : !chatWindow.classList.contains('show');
+                    chatWindow.classList.toggle('show', isOpen);
+                    chatWindow.hidden = !isOpen;
+                    chatBubble.setAttribute('aria-expanded', isOpen);
+                    if (isOpen) chatInput.focus();
+                };
+
+                chatBubble.addEventListener('click', () => toggleChat());
+                chatBubble.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleChat(); }});
+                chatCloseBtn.addEventListener('click', () => toggleChat(false));
+
+                const sendMessage = async () => {
+                    const messageText = chatInput.value.trim();
+                    if (!messageText) return;
+                    
+                    const userBubble = document.createElement('div');
+                    userBubble.className = 'message-bubble user-bubble';
+                    userBubble.innerHTML = `<p>${messageText}</p>`;
+                    chatMessages.appendChild(userBubble);
+                    chatInput.value = '';
+                    chatMessages.scrollTop = chatMessages.scrollHeight;
+
+                    try {
+                        const response = await fetch("{{ url_for('processar_chat') }}", {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ message: messageText }),
+                            credentials: 'same-origin'
+                        });
+                        const data = await response.json();
+
+                        const aiBubble = document.createElement('div');
+                        aiBubble.className = 'message-bubble ai-bubble';
+                        aiBubble.innerHTML = `<p>${data.reply}</p>`;
+                        chatMessages.appendChild(aiBubble);
+                        chatMessages.scrollTop = chatMessages.scrollHeight;
+                    } catch (e) {
+                        console.error("Erro ao comunicar com a API do chat:", e);
+                    }
+                };
+                chatSendBtn.addEventListener('click', sendMessage);
+                chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
+            }
+
+            // Lógica para o Modal de Notícias.
+            {% if noticias_pendentes %}
+            const btnConfirmar = $('#btn-confirmar-leitura');
+            const modalNoticias = $('#modal-noticias');
+            if (btnConfirmar && modalNoticias) {
+                btnConfirmar.addEventListener('click', function() {
+                    const noticiasIds = $$('.noticia-id', modalNoticias).map(i => i.value);
+                    btnConfirmar.disabled = true;
+                    btnConfirmar.textContent = 'Processando...';
+
+                    const promessas = noticiasIds.map(id =>
+                        fetch(`/mural/confirmar-leitura/${id}`, {
+                            method: 'POST',
+                            credentials: 'same-origin'
+                        })
+                    );
+                    Promise.all(promessas).then(() => {
+                        modalNoticias.classList.remove('is-visible');
+                        setTimeout(() => modalNoticias.remove(), 300);
+                    }).catch(err => {
+                        console.error('Erro ao processar confirmações:', err);
+                        alert('Ocorreu um erro. Por favor, tente novamente.');
+                        btnConfirmar.disabled = false;
+                        btnConfirmar.textContent = 'Li e estou ciente';
                     });
                 });
+            }
+            {% endif %}
 
-                Promise.all(promessasDeConfirmacao).then(() => {
+            // Função global para exibir Toasts (pequenas notificações).
+            const toastContainer = $('#toast-container');
+            function showToast(message, type = 'info') {
+                if (!toastContainer) return;
+                const toast = document.createElement('div');
+                toast.className = `toast ${type}`;
+                toast.textContent = message;
+                toast.setAttribute('role', 'alert');
+                toastContainer.appendChild(toast);
+                requestAnimationFrame(() => { toast.classList.add('is-visible'); });
+                setTimeout(() => {
+                    toast.classList.remove('is-visible');
+                    toast.addEventListener('transitionend', () => toast.remove(), { once: true });
+                }, 4000);
+            }
+            window.showToast = showToast;
+
+            // Gerenciador de Modais genérico.
+            const modalManager = (() => {
+                const open = (modalId) => {
+                    const modal = document.getElementById(modalId);
+                    if (!modal) return;
+                    modal.classList.add('is-visible');
+                    body.style.overflow = 'hidden';
+                };
+                const close = (modal) => {
+                    if (!modal) return;
                     modal.classList.remove('is-visible');
-                    setTimeout(() => modal.remove(), 300);
-                }).catch(err => {
-                    console.error('Erro ao processar confirmações:', err);
-                    alert('Ocorreu um erro. Por favor, tente novamente.');
-                    btnConfirmar.disabled = false;
-                    btnConfirmar.textContent = 'Li e estou ciente';
-                });
-            });
-        }
-    });
-    </script>
-    {% endif %}
-    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    {% block scripts %}{% endblock %}
+                    if ($$('.modal-overlay.is-visible').length === 0) {
+                        body.style.overflow = '';
+                    }
+                };
+                const closeAll = () => $$('.modal-overlay.is-visible').forEach(close);
+                return { open, close, closeAll };
+            })();
 
+            // Eventos globais para abrir/fechar modais.
+            body.addEventListener('click', (e) => {
+                const openBtn = e.target.closest('[data-modal-target]');
+                if (openBtn) modalManager.open(openBtn.dataset.modalTarget);
+
+                const closeBtn = e.target.closest('.close-btn, .modal-close');
+                if (closeBtn) modalManager.close(closeBtn.closest('.modal-overlay'));
+
+                if (e.target.classList.contains('modal-overlay')) modalManager.close(e.target);
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') modalManager.closeAll();
+            });
+
+            // Função utilitária global para requisições fetch.
+            async function fetchAction(url, { method = 'POST', body = null } = {}) {
+                try {
+                    const response = await fetch(url, {
+                        method,
+                        headers: { 'Content-Type': 'application/json' },
+                        body: body ? JSON.stringify(body) : null,
+                        credentials: 'same-origin'
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(data.message || `Erro ${response.status}`);
+                    return { success: true, data };
+                } catch (err) {
+                    console.error('[fetchAction Error]', err);
+                    return { success: false, message: err.message || 'Falha na comunicação.' };
+                }
+            }
+            window.fetchAction = fetchAction;
+        });
+    })();
+    </script>
+    
+    {% block scripts %}{% endblock %}
 </body>
 </html>

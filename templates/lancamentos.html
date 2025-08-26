@@ -523,237 +523,87 @@ select:required:invalid { color: var(--muted); }
 
 {% block scripts %}
 <script>
-// IIFE para encapsular o código e evitar poluição do escopo global
 (function() {
-  'use strict';
+    'use strict';
 
-  // AJUSTE: Todo o código JS está agora dentro deste evento para garantir
-  // que o DOM esteja pronto antes de qualquer manipulação.
-  document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', () => {
 
-    // ============================
-    // Constantes e Helpers
-    // ============================
-    const TOAST_VISIBLE_MS = 4000;
-    const $ = (selector, context = document) => context.querySelector(selector);
-    const $$ = (selector, context = document) => Array.from(context.querySelectorAll(selector));
-    const body = document.body;
-    const toastContainer = $('#toast-container');
+        // =========================================================================
+        // SEÇÃO 1: FUNÇÕES GLOBAIS (HERDADAS DO BASE.HTML)
+        // Estas funções como showToast e fetchAction já foram definidas em base.html
+        // e estão disponíveis aqui porque o script da base carrega primeiro.
+        // =========================================================================
+        const $ = (selector, context = document) => context.querySelector(selector);
 
-    // Inicializa ícones (se a biblioteca lucide estiver presente)
-    if (window.lucide && typeof lucide.createIcons === 'function') {
-      try { lucide.createIcons(); } catch (e) { console.error("Falha ao criar ícones Lucide.", e); }
-    }
-
-    // ============================
-    // 1. Toast (Notificações)
-    // ============================
-    function showToast(message, type = 'info') {
-      if (!toastContainer) return;
-      const toast = document.createElement('div');
-      toast.className = `toast ${type}`;
-      toast.textContent = message;
-      toast.setAttribute('role', 'alert');
-      toastContainer.appendChild(toast);
-      requestAnimationFrame(() => {
-        toast.classList.add('is-visible');
-      });
-      setTimeout(() => {
-        toast.classList.remove('is-visible');
-        toast.addEventListener('transitionend', () => toast.remove(), { once: true });
-      }, TOAST_VISIBLE_MS);
-    }
-    window.showToast = showToast; // Expor globalmente se necessário
-
-    // ============================
-    // 2. Gerenciador de Modais
-    // ============================
-    const modalManager = (() => {
-      const open = (id) => {
-        const modal = document.getElementById(id);
-        if (!modal) return;
-        modal.classList.add('is-visible');
-        modal.setAttribute('aria-hidden', 'false');
-        body.style.overflow = 'hidden';
-      };
-      const close = (modal) => {
-        if (!modal) return;
-        modal.classList.remove('is-visible');
-        modal.setAttribute('aria-hidden', 'true');
-        if ($$('.modal-overlay.is-visible').length === 0) {
-          body.style.overflow = '';
+        // =========================================================================
+        // SEÇÃO 2: LÓGICA DAS AÇÕES DA TABELA DE LANÇAMENTOS
+        // =========================================================================
+        const tableContainer = $('.table-container');
+        if (tableContainer) {
+            tableContainer.addEventListener('click', (e) => {
+                const button = e.target.closest('button[data-action]');
+                if (!button) return;
+                
+                const { action, url, lancamentoId, itemId } = button.dataset;
+                if (action === 'confirm-delete') handleDelete(url, itemId);
+                if (action === 'concordar') handleConcordar(url, lancamentoId);
+                if (action === 'discordar') handleDiscordar(url, lancamentoId);
+            });
         }
-      };
-      const closeAll = () => $$('.modal-overlay.is-visible').forEach(close);
-      return { open, close, closeAll };
-    })();
 
-    body.addEventListener('click', (e) => {
-      const openBtn = e.target.closest('[data-modal-target]');
-      if (openBtn) modalManager.open(openBtn.dataset.modalTarget);
-
-      const closeBtn = e.target.closest('.close-btn');
-      if (closeBtn) modalManager.close(closeBtn.closest('.modal-overlay'));
-
-      if (e.target.classList.contains('modal-overlay')) modalManager.close(e.target);
-    });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') modalManager.closeAll(); });
-
-    // ============================
-    // 3. Utilitário de Fetch (API)
-    // ============================
-    async function fetchAction(url, { method = 'POST', body = null } = {}) {
-      try {
-        const headers = { 'Content-Type': 'application/json' };
-        const response = await fetch(url, {
-          method,
-          headers,
-          body: body ? JSON.stringify(body) : null,
-          credentials: 'same-origin'
-        });
-
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(data.message || `Erro ${response.status}: ${response.statusText}`);
+        function handleDelete(url, itemId) {
+            window.showConfirmModal({
+                title: 'Excluir Lançamento', text: 'Tem certeza? Esta ação não pode ser desfeita.', btnText: 'Excluir',
+                callback: async () => {
+                    const result = await window.fetchAction(url, { method: 'POST' });
+                    if (result.success) {
+                        window.showToast(result.data.message || 'Lançamento excluído.', 'success');
+                        const row = $(`#lancamento-row-${itemId}`);
+                        if (row) {
+                            row.style.opacity = '0';
+                            setTimeout(() => row.remove(), 300);
+                        }
+                    } else { window.showToast(result.message, 'error'); }
+                }
+            });
         }
-        return { success: true, data };
-      } catch (err) {
-        console.error('[fetchAction Error]', err);
-        return { success: false, message: err.message || 'Falha na comunicação com o servidor.' };
-      }
-    }
 
-    // ============================
-    // 4. Modal de Confirmação Genérico
-    // ============================
-    const confirmModal = $('#modal-confirm');
-    if (confirmModal) {
-      const confirmBtn = $('#modal-confirm-btn');
-      let confirmCallback = null;
-
-      const showConfirmModal = ({ title, text, btnText = 'Confirmar', needsReason = false, callback }) => {
-        $('#modal-confirm-title').textContent = title;
-        $('#modal-confirm-text').textContent = text;
-        $('#modal-confirm-extra').style.display = needsReason ? 'block' : 'none';
-        $('#confirm-reason').value = '';
-        confirmBtn.textContent = btnText;
-        confirmCallback = callback;
-        modalManager.open('modal-confirm');
-      };
-
-      confirmBtn.addEventListener('click', () => {
-        const needsReason = $('#modal-confirm-extra').style.display === 'block';
-        const reason = $('#confirm-reason')?.value?.trim() || '';
-        if (needsReason && !reason) {
-          showToast('O motivo é obrigatório.', 'error');
-          return;
+        function handleConcordar(url, lancamentoId) {
+            window.showConfirmModal({
+                title: 'Concordar com Lançamento', text: 'Tem certeza que deseja concordar?', btnText: 'Concordar',
+                callback: async () => {
+                    const result = await window.fetchAction(url, { method: 'POST' });
+                    if (result.success) {
+                        window.showToast(result.data.message || 'Ação registrada.', 'success');
+                        updateRowStatus(lancamentoId, result.data.novo_status);
+                    } else { window.showToast(result.message, 'error'); }
+                }
+            });
         }
-        if (confirmCallback) {
-          Promise.resolve(confirmCallback(reason)).finally(() => modalManager.close(confirmModal));
+
+        function handleDiscordar(url, lancamentoId) {
+            window.showConfirmModal({
+                title: 'Discordar do Lançamento', text: 'Por favor, informe o motivo da discordância.', btnText: 'Enviar Discordância', needsReason: true,
+                callback: async (motivo) => {
+                    const result = await window.fetchAction(url, { method: 'POST', body: { motivo } });
+                    if (result.success) {
+                        window.showToast(result.data.message || 'Ação registrada.', 'success');
+                        updateRowStatus(lancamentoId, result.data.novo_status, motivo);
+                    } else { window.showToast(result.message, 'error'); }
+                }
+            });
         }
-      });
-      window.showConfirmModal = showConfirmModal;
-    }
 
-    // ============================
-    // 5. Ações da Tabela (Excluir, Concordar, Discordar)
-    // ============================
-    const tableContainer = $('.table-container');
-    if (tableContainer) {
-      tableContainer.addEventListener('click', (e) => {
-        const button = e.target.closest('button[data-action]');
-        if (!button) return;
-
-        const { action, url, lancamentoId, itemId } = button.dataset;
-        switch (action) {
-          case 'confirm-delete': handleDelete(url, itemId); break;
-          case 'concordar': handleConcordar(url, lancamentoId); break;
-          case 'discordar': handleDiscordar(url, lancamentoId); break;
+        function updateRowStatus(lancamentoId, novoStatus, motivo = '') {
+            const row = $(`#lancamento-row-${lancamentoId}`);
+            if (!row) return;
+            const statusCell = $('.status-cell', row);
+            if (statusCell) statusCell.innerHTML = `<span class="status-badge status-${novoStatus.toLowerCase().replace(/ /g, '-')}" title="${motivo || ''}">${novoStatus}</span>`;
+            const actionsCell = $('.actions-cell', row);
+            if (actionsCell) actionsCell.innerHTML = '<span>-</span>';
         }
-      });
-    }
 
-    function handleDelete(url, itemId) {
-      window.showConfirmModal({
-        title: 'Excluir Lançamento',
-        text: 'Tem certeza que deseja excluir este lançamento? Esta ação não pode ser desfeita.',
-        btnText: 'Excluir',
-        callback: async () => {
-          const result = await fetchAction(url, { method: 'POST' });
-          if (result.success) {
-            showToast(result.data.message || 'Lançamento excluído.', 'success');
-            const row = $(`#lancamento-row-${itemId}`);
-            if (row) {
-              row.style.transition = 'opacity 0.3s ease';
-              row.style.opacity = '0';
-              setTimeout(() => row.remove(), 300);
-            }
-          } else {
-            showToast(result.message, 'error');
-          }
-        }
-      });
-    }
-
-    function handleConcordar(url, lancamentoId) {
-      window.showConfirmModal({
-        title: 'Concordar com Lançamento',
-        text: 'Tem certeza que deseja concordar com este lançamento?',
-        btnText: 'Concordar',
-        callback: async () => {
-          const result = await fetchAction(url, { method: 'POST' });
-          if (result.success) {
-            showToast(result.data.message || 'Ação registrada.', 'success');
-            updateRowStatus(lancamentoId, result.data.novo_status);
-          } else {
-            showToast(result.message, 'error');
-          }
-        }
-      });
-    }
-
-    function handleDiscordar(url, lancamentoId) {
-      window.showConfirmModal({
-        title: 'Discordar do Lançamento',
-        text: 'Por favor, informe o motivo da discordância abaixo.',
-        btnText: 'Enviar Discordância',
-        needsReason: true,
-        callback: async (motivo) => {
-          const result = await fetchAction(url, { method: 'POST', body: { motivo } });
-          if (result.success) {
-            showToast(result.data.message || 'Ação registrada.', 'success');
-            updateRowStatus(lancamentoId, result.data.novo_status, motivo);
-          } else {
-            showToast(result.message, 'error');
-          }
-        }
-      });
-    }
-
-    function updateRowStatus(lancamentoId, novoStatus, motivo = '') {
-      const row = $(`#lancamento-row-${lancamentoId}`);
-      if (!row) return;
-
-      const statusCell = $('.status-cell', row);
-      if (statusCell) {
-        const statusClassName = novoStatus.toLowerCase().replace(/ /g, '-');
-        statusCell.innerHTML = `
-          <span class="status-badge status-${statusClassName}" title="${motivo}">
-            ${novoStatus}
-          </span>
-        `;
-      }
-
-      const actionsCell = $('.actions-cell', row);
-      if (actionsCell) {
-        actionsCell.innerHTML = '<span>-</span>';
-      }
-    }
-    
-    // ============================
-    // 6. Ação: Gerar Extrato
-    // ============================
-    const btnExtrato = document.getElementById('btn-gerar-meu-extrato');
+        const btnExtrato = document.getElementById('btn-gerar-meu-extrato');
     if (btnExtrato) {
       btnExtrato.addEventListener('click', async () => {
         btnExtrato.disabled = true;
@@ -780,8 +630,43 @@ select:required:invalid { color: var(--muted); }
         }
       });
     }
+        // =========================================================================
+        // SEÇÃO 3: LÓGICA DO TOUR GUIADO
+        // =========================================================================
+        {% if mostrar_tour %}
+            const marcarComoVisto = () => { fetch("{{ url_for('marcar_tour_visto') }}", { method: 'POST' }); };
+            
+            {% if user_papel in ['Auditor', 'Faturista'] %}
+            const tour = new Shepherd.Tour({
+                useModalOverlay: true,
+                defaultStepOptions: { scrollTo: { behavior: 'smooth', block: 'center' }, cancelIcon: { enabled: true }, buttons: [ { action() { return this.back(); }, secondary: true, text: 'Voltar' }, { action() { return this.next(); }, text: 'Avançar' } ] }
+            });
+            tour.addStep({ title: 'Bem-vindo(a) ao AuditorPay!', text: 'Este é o seu painel. Vamos fazer um tour rápido.', attachTo: { element: '.page-header h1', on: 'bottom' } });
+            tour.addStep({ title: 'Seu Painel Pessoal', text: 'Aqui você tem um resumo rápido da sua situação.', attachTo: { element: '.auditor-dashboard', on: 'bottom' } });
+            tour.addStep({ title: 'Sua Lista de Lançamentos', text: 'Aqui está a lista detalhada. Fique de olho no \'Status Auditor\'.', attachTo: { element: '.table-container tbody', on: 'top' } });
+            tour.addStep({ title: 'Suas Ações', text: 'Para itens pendentes, use os botões para concordar ou discordar.', attachTo: { element: '.actions-cell .btn-success', on: 'left' } });
+            tour.addStep({ title: 'Seu Extrato', text: 'A qualquer momento, clique aqui para gerar um extrato em PDF.', attachTo: { element: '#btn-gerar-meu-extrato', on: 'bottom' } });
+            tour.addStep({ title: 'Tudo Pronto!', text: 'É isso! Você está pronto(a) para começar.', buttons: [ { action() { return this.complete(); }, text: 'Concluir' } ] });
+            tour.on('complete', marcarComoVisto);
+            tour.on('cancel', marcarComoVisto);
+            tour.start();
+            {% elif user_papel in ['Administrador', 'Gerente', 'Supervisor', 'Adm de Contrato'] %}
+            const tour = new Shepherd.Tour({
+                useModalOverlay: true,
+                defaultStepOptions: { scrollTo: { behavior: 'smooth', block: 'center' }, cancelIcon: { enabled: true }, buttons: [ { action() { return this.back(); }, secondary: true, text: 'Voltar' }, { action() { return this.next(); }, text: 'Avançar' } ] }
+            });
+            tour.addStep({ title: 'Bem-vindo(a) à Gestão de Lançamentos!', text: 'Este é o painel de Lançamentos. Vamos fazer um tour rápido.', attachTo: { element: '.page-header h1', on: 'bottom' } });
+            tour.addStep({ title: 'Novos Lançamentos', text: 'Use estes botões para importar uma planilha ou adicionar um lançamento manual.', attachTo: { element: '.header-controls', on: 'bottom' } });
+            tour.addStep({ title: 'Filtros Avançados', text: 'Utilize os filtros para encontrar rapidamente qualquer lançamento.', attachTo: { element: '.filter-form', on: 'bottom' } });
+            tour.addStep({ title: 'Ações por Lançamento', text: 'Na coluna de ações, você pode clonar ou excluir um item pendente.', attachTo: { element: '.actions-cell', on: 'top' } });
+            tour.addStep({ title: 'Tudo Pronto!', text: 'Agora você pode gerenciar todos os lançamentos do sistema.', buttons: [ { action() { return this.complete(); }, text: 'Concluir' } ] });
+            tour.on('complete', marcarComoVisto);
+            tour.on('cancel', marcarComoVisto);
+            tour.start();
+            {% endif %}
+        {% endif %}
 
-  });
-})();
+    }); // Fim do DOMContentLoaded
+})(); // Fim da IIFE
 </script>
 {% endblock %}

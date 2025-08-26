@@ -51,49 +51,57 @@
                         <th style="text-align: right;">Ações</th>
                     </tr>
                 </thead>
-                <tbody>
+               <tbody>
     {% for usuario in pagination.items %}
-        <tr style="--i: {{ loop.index0 }};">
-            <td>
-                <div class="user-cell-info">
-                    <span class="user-name">{{ usuario.nome_completo }}</span>
-                    <span class="user-cpf">CPF: {{ usuario.cpf }}</span>
-                </div>
-            </td>
-            <td>
-                <div class="user-cell-info">
-                    <span class="user-email">{{ usuario.email }}</span>
-                    <span class="user-username">@{{ usuario.username }}</span>
-                </div>
-            </td>
-            
-            <td>{{ usuario.papel.nome if usuario.papel else 'Sem Papel' }}</td>
-            
-            <td>
-                <div class="user-status {{ usuario.status|lower }}">
-                    <span class="status-dot"></span>
-                    <span>{{ usuario.status }}</span>
-                </div>
-            </td>
-
-            <td class="actions-cell">
+    <tr style="--i: {{ loop.index0 }};">
+        <td>
+            <div class="user-cell-info">
+                <span class="user-name">{{ usuario.nome_completo }}</span>
+                <span class="user-cpf">CPF: {{ usuario.cpf }}</span>
+            </div>
+        </td>
+        <td>
+            <div class="user-cell-info">
+                <span class="user-email">{{ usuario.email }}</span>
+                <span class="user-username">@{{ usuario.username }}</span>
+            </div>
+        </td>
+        <td>{{ usuario.papel.nome if usuario.papel else 'Sem Papel' }}</td>
+        <td>
+            <div class="user-status {{ usuario.status|lower }}">
+                <span class="status-dot"></span>
+                <span>{{ usuario.status }}</span>
+            </div>
+        </td>
+       <td class="actions-cell">
     <a href="{{ url_for('editar_usuario_page', id=usuario.id) }}" role="button" class="btn-sm outline" title="Editar Usuário">
         <i data-lucide="edit"></i><span>Editar</span>
     </a>
     <a href="{{ url_for('detalhe_usuario_page', id=usuario.id) }}" role="button" class="btn-sm outline" title="Ver Contratos">
         <i data-lucide="file-sliders"></i><span>Contratos</span>
     </a>
-    <a href="#" role="button" class="btn-sm btn-danger" title="Excluir Usuário">
-        <i data-lucide="trash-2"></i><span>Excluir</span>
-    </a>
+    
+    {% if current_user.pode('acessar_tudo') and not usuario.pode('acessar_tudo') %}
+        <form action="{{ url_for('personificar_usuario', id=usuario.id) }}" method="POST" style="display: inline;" onsubmit="return confirm('Tem certeza que deseja ver o sistema como este usuário?');">
+            <button type="submit" class="btn-sm btn-warning" title="Ver como este usuário">
+                <i data-lucide="user-cog"></i><span>Personificar</span>
+            </button>
+        </form>
+    {% endif %}
+
+    <form action="{{ url_for('excluir_usuario', id=usuario.id) }}" method="POST" style="display: inline;" onsubmit="return confirm('Tem certeza que deseja enviar este usuário para a lixeira?');">
+        <button type="submit" class="btn-sm btn-danger" title="Excluir Usuário">
+            <i data-lucide="trash-2"></i><span>Excluir</span>
+        </button>
+    </form>
 </td>
-        </tr>
+    </tr>
     {% else %}
-        <tr>
-            <td colspan="5" style="text-align: center; padding: 2rem;">
-                Nenhum usuário encontrado.
-            </td>
-        </tr>
+    <tr>
+        <td colspan="5" style="text-align: center; padding: 2rem;">
+            Nenhum usuário encontrado.
+        </td>
+    </tr>
     {% endfor %}
 </tbody>
             </table>

@@ -2,82 +2,129 @@
 {% block page_title %}Trilha de Auditoria{% endblock %}
 
 {% block content %}
-<header class="page-header">
-    <h1>Trilha de Auditoria</h1>
-    <p class="text-secondary">Registro de todas as atividades importantes realizadas no sistema.</p>
-</header>
+<div class="audit-dashboard">
+  <header class="page-header">
+    <div class="title-wrap">
+      <span class="icon-pill"><i data-lucide="activity"></i></span>
+      <div>
+        <h1>Trilha de Auditoria</h1>
+        <p class="subtitle">Registro de todas as atividades importantes realizadas no sistema.</p>
+      </div>
+    </div>
+  </header>
 
-<div class="data-list-card">
+  <section class="card-ferramentas" aria-label="Filtros de auditoria">
+    <form class="filter-form-header" method="GET" action="{{ url_for('auditoria_page') }}">
+      <div class="filter-group">
+        <label for="usuario">Usuário</label>
+        <input id="usuario" name="usuario" type="text" value="{{ request.args.get('usuario','') }}" placeholder="username ou nome" />
+      </div>
+      <div class="filter-group">
+        <label for="acao">Ação</label>
+        <select id="acao" name="acao">
+          <option value="">Todas</option>
+          {% for opcao in ['login','logout','criar','atualizar','excluir','aprovar','rejeitar'] %}
+            <option value="{{ opcao }}" {{ 'selected' if request.args.get('acao') == opcao else '' }}>{{ opcao|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Período</label>
+        <div class="date-inputs">
+          <input type="date" name="de" value="{{ request.args.get('de','') }}" />
+          <span>—</span>
+          <input type="date" name="ate" value="{{ request.args.get('ate','') }}" />
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button class="btn btn-primary" type="submit"><i data-lucide="filter"></i> Filtrar</button>
+        <a class="button outline" href="{{ url_for('auditoria_page') }}"><i data-lucide="x"></i> Limpar</a>
+      </div>
+    </form>
+  </section>
+
+  <article class="data-list-card">
     <div class="table-container">
-        <table>
-            <thead>
-                <tr>
-                    <th style="width: 200px;">Data e Hora</th>
-                    <th>Usuário</th>
-                    <th>Ação</th>
-                    <th>Detalhes da Ação</th>
-                </tr>
-            </thead>
-            <tbody>
-                <!-- ALTERAÇÃO AQUI: O loop agora usa pagination.items -->
-                {% for log in pagination.items %}
-                <tr>
-                    <td>{{ log.timestamp.strftime('%d/%m/%Y %H:%M:%S') }}</td>
-                    <td>
-                        <div class="user-cell-info">
-                            <span class="user-name">{{ log.usuario.username }}</span>
-                            <span class="user-role">{{ log.usuario.papel.nome if log.usuario.papel else 'Sem Papel' }}</span>
-                        </div>
-                    </td>
-                    <td>
-                        <span class="status-badge status-pago" style="text-transform: none; font-weight: 500;">
-                            {{ log.acao }}
-                        </span>
-                    </td>
-                    <td>{{ log.detalhes }}</td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="4" style="text-align: center; padding: 2rem;">
-                        Nenhuma atividade registrada ainda.
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 200px;">Data e Hora</th>
+            <th>Usuário</th>
+            <th>Ação</th>
+            <th>Detalhes da Ação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in pagination.items %}
+          <tr>
+            <td>{{ log.timestamp.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+            <td>
+              <div class="user-cell-info">
+                <span class="user-name">{{ log.usuario.username }}</span>
+                <span class="user-role">{{ log.usuario.papel.nome if log.usuario.papel else 'Sem Papel' }}</span>
+              </div>
+            </td>
+            <td>
+              <span class="status-badge status-info" style="text-transform: none; font-weight: 500;">
+                {{ log.acao }}
+              </span>
+            </td>
+            <td>{{ log.detalhes }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="4" class="text-center" style="padding: 2rem; color: var(--cor-texto-secundario);">
+              <i data-lucide="inbox"></i> Nenhuma atividade registrada ainda.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
 
-    <!-- ======================================================= -->
-    <!--  NOVA SEÇÃO DE NAVEGAÇÃO DE PÁGINAS                   -->
-    <!-- ======================================================= -->
     {% if pagination.pages > 1 %}
     <footer class="card-footer">
-        <nav class="pagination">
-            <!-- Botão "Anterior" -->
-            <a href="{{ url_for('auditoria_page', page=pagination.prev_num) if pagination.has_prev else '#' }}" 
-               class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
-               Anterior
+      <nav class="pagination">
+        <a href="{{ url_for('auditoria_page', page=pagination.prev_num) if pagination.has_prev else '#' }}"
+           class="page-item {% if not pagination.has_prev %}disabled{% endif %}">Anterior</a>
+
+        {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+          {% if page_num %}
+            <a href="{{ url_for('auditoria_page', page=page_num) }}" class="page-item {% if pagination.page == page_num %}active{% endif %}">
+              {{ page_num }}
             </a>
-            
-            <!-- Números das Páginas -->
-            {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
-                {% if page_num %}
-                    <a href="{{ url_for('auditoria_page', page=page_num) }}" 
-                       class="page-item {% if pagination.page == page_num %}active{% endif %}">
-                       {{ page_num }}
-                    </a>
-                {% else %}
-                    <span class="page-item disabled">…</span>
-                {% endif %}
-            {% endfor %}
-            
-            <!-- Botão "Próximo" -->
-            <a href="{{ url_for('auditoria_page', page=pagination.next_num) if pagination.has_next else '#' }}" 
-               class="page-item {% if not pagination.has_next %}disabled{% endif %}">
-               Próximo
-            </a>
-        </nav>
+          {% else %}
+            <span class="page-item disabled">…</span>
+          {% endif %}
+        {% endfor %}
+
+        <a href="{{ url_for('auditoria_page', page=pagination.next_num) if pagination.has_next else '#' }}"
+           class="page-item {% if not pagination.has_next %}disabled{% endif %}">Próximo</a>
+      </nav>
     </footer>
     {% endif %}
+  </article>
 </div>
+
+<style>
+  .audit-dashboard .subtitle { color: var(--cor-texto-secundario); }
+  .audit-dashboard .icon-pill { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; background: linear-gradient(135deg, var(--cor-primaria-sombra), rgba(0,0,0,0.04)); border: 1px solid var(--cor-borda); }
+  .audit-dashboard .icon-pill [data-lucide] { width: 20px; height: 20px; color: var(--cor-primaria); }
+  .user-cell-info { display: flex; flex-direction: column; }
+  .user-name { font-weight: 600; }
+  .user-role { font-size: .85em; color: var(--cor-texto-secundario); }
+  .pagination { display: flex; gap: .35rem; justify-content: center; padding: .75rem 0; }
+  .pagination .page-item { padding: .4rem .75rem; border-radius: 6px; border: 1px solid var(--cor-borda); color: var(--cor-texto-principal); text-decoration: none; font-size: .9rem; }
+  .pagination .page-item:hover { background: var(--cor-fundo-hover); }
+  .pagination .page-item.active { background: var(--cor-primaria); color: #fff; border-color: var(--cor-primaria); }
+  .pagination .page-item.disabled { pointer-events: none; opacity: .5; }
+</style>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.lucide && typeof window.lucide.replace === 'function') {
+      window.lucide.replace();
+    }
+  });
+</script>
 {% endblock %}
