@@ -2068,19 +2068,30 @@ def importar_lancamentos():
 
     return redirect(url_for('lancamentos_page'))
 @app.route('/lancamento/excluir/<int:id>', methods=['POST'])
+@login_required
 def excluir_lancamento(id):
-    lancamento_para_excluir = Lancamento.query.get_or_404(id)
-    if lancamento_para_excluir.status_aprovacao != 'Pendente':
-        flash('Ação não permitida: Apenas lançamentos com status "Pendente" podem ser excluídos.', 'danger')
-        return redirect(url_for('financeiro_page'))
+    lancamento = Lancamento.query.get_or_404(id)
+    
+    # Regra de negócio: só pode excluir se estiver 'Pendente'
+    if lancamento.status_aprovacao != 'Pendente':
+        return jsonify({
+            'success': False, 
+            'message': 'Ação não permitida: Apenas lançamentos pendentes podem ser excluídos.'
+        }), 400 # 400 Bad Request
+
     try:
-        db.session.delete(lancamento_para_excluir)
+        # Registra a ação na auditoria ANTES de excluir
+        detalhes_log = f'Excluiu o lançamento #{lancamento.id} do profissional "{lancamento.user.nome_completo}" no valor de R$ {lancamento.valor_total_repasse:.2f}.'
+        registrar_log('EXCLUSAO_LANCAMENTO', detalhes_log)
+        
+        db.session.delete(lancamento)
         db.session.commit()
-        flash('Lançamento excluído com sucesso!', 'success')
+        
+        return jsonify({'success': True, 'message': 'Lançamento excluído com sucesso!'})
+
     except Exception as e:
         db.session.rollback()
-        flash(f'Ocorreu um erro ao excluir o lançamento: {e}', 'danger')
-    return redirect(url_for('lancamentos_page'))
+        return jsonify({'success': False, 'message': f'Ocorreu um erro ao excluir o lançamento: {e}'}), 500
 
 @app.route('/financeiro')
 @login_required
@@ -3304,80 +3315,85 @@ def marcar_notificacao_lida(id):
 @login_required
 def revisar_importacao():
     # Pega os dados que foram pré-processados e salvos na sessão do usuário
-    lancamentos_validos = session.get('lancamentos_validos', [])
     lancamentos_com_avisos = session.get('lancamentos_com_avisos', [])
-
+    
     if request.method == 'POST':
-        # --- LÓGICA PARA SALVAR OS DADOS ---
-        
-        # Pega os dados da sessão novamente para garantir
-        lancamentos_para_salvar = session.get('lancamentos_validos', [])
-        if not lancamentos_para_salvar:
-            flash("Não há lançamentos válidos para importar.", "warning")
-            return redirect(url_for('lancamentos_page'))
-
-        # Lógica de criação de lançamentos
         lancamentos_criados = 0
-        todos_usuarios_db = User.query.all()
-        mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in todos_usuarios_db}
-
-        # Pega os IDs da sessão
+        
         id_operadora = session.get('id_operadora_importacao')
         id_servico = session.get('id_servico_importacao')
-        data_lancamento = session.get('data_lancamento_importacao')
-        
-        # Converte a data de string de volta para um objeto date
-        if isinstance(data_lancamento, str):
-            data_lancamento = datetime.strptime(data_lancamento, '%Y-%m-%d').date()
+        data_lancamento_str = session.get('data_lancamento_importacao')
+        data_lancamento = datetime.strptime(data_lancamento_str, '%Y-%m-%d').date() if data_lancamento_str else date.today()
 
-        for lancamento_data in lancamentos_para_salvar:
-            nome_da_planilha = lancamento_data.get('PROFISSIONAL')
-            nome_normalizado = normalizar_texto(nome_da_planilha)
-            user = mapa_usuarios.get(nome_normalizado)
+        # Pega a lista de ÍNDICES das linhas que o usuário marcou para importar
+        indices_para_importar = request.form.getlist('importar_lancamento')
 
-            if user:
-                contrato = Contrato.query.filter_by(id_user=user.id, id_operadora=id_operadora, id_servico=id_servico).first()
+        for indice in indices_para_importar:
+            try:
+                # Pega os dados editados do formulário para esta linha específica
+                novo_user_id = request.form.get(f'user_id_{indice}', type=int)
+                nova_quantidade = request.form.get(f'quantidade_{indice}', type=int)
+                novo_estado = request.form.get(f'estado_{indice}')
+                
+                if not novo_user_id or not nova_quantidade:
+                    continue
+                
+                contrato = Contrato.query.filter_by(id_user=novo_user_id, id_operadora=id_operadora, id_servico=id_servico).first()
+
                 if contrato:
                     novo_lancamento = Lancamento(
                         data=data_lancamento,
-                        quantidade=int(lancamento_data.get('QUANTIDADE')),
+                        quantidade=nova_quantidade,
                         valor_unitario_contrato=contrato.valor,
-                        valor_total_repasse=int(lancamento_data.get('QUANTIDADE')) * contrato.valor,
-                        id_user=user.id,
+                        valor_total_repasse=nova_quantidade * contrato.valor,
+                        id_user=novo_user_id,
                         id_operadora=id_operadora,
                         id_servico=id_servico,
-                        uf=lancamento_data.get('ESTADO')
+                        uf=novo_estado if novo_estado and novo_estado != 'N/A' else None
                     )
                     db.session.add(novo_lancamento)
-                    verificar_anomalias_lancamento(novo_lancamento)
                     lancamentos_criados += 1
                 else:
-                    flash(f"Aviso: Contrato não encontrado para '{user.nome_completo}'.", 'warning')
-            else:
-                flash(f"Aviso: Profissional '{nome_da_planilha}' não foi encontrado.", 'warning')
+                    user = User.query.get(novo_user_id)
+                    flash(f"Aviso: Contrato não encontrado para '{user.nome_completo if user else 'ID desconhecido'}' após a correção.", 'warning')
+            except Exception as e:
+                flash(f"Erro ao processar a linha {int(indice) + 1}: {e}", "danger")
 
-        try:
-            if lancamentos_criados > 0:
-                registrar_log('IMPORTACAO_CONFIRMADA', f'Confirmou e importou {lancamentos_criados} lançamentos.')
-                db.session.commit()
-                flash(f"{lancamentos_criados} lançamento(s) importado(s) com sucesso!", 'success')
-            else:
-                flash("Nenhum lançamento foi criado devido a problemas de dados.", 'danger')
-        except Exception as e:
-            db.session.rollback()
-            flash(f"Ocorreu um erro ao salvar os lançamentos: {e}", "danger")
-
+        if lancamentos_criados > 0:
+            db.session.commit()
+            flash(f"{lancamentos_criados} lançamento(s) importado(s) com sucesso!", 'success')
+        else:
+            flash("Nenhum lançamento foi importado. Verifique os avisos ou os dados do formulário.", 'warning')
+        
         # Limpa a sessão após o uso
         session.pop('lancamentos_validos', None)
         session.pop('lancamentos_com_avisos', None)
         
+        # O 'return' que estava a faltar!
         return redirect(url_for('lancamentos_page'))
-        # --- FIM DA LÓGICA DE POST ---
 
-    # Se o método for GET, apenas exibe a página de revisão
-    return render_template('revisar_importacao.html',
-                           lancamentos_validos=lancamentos_validos,
-                           lancamentos_com_avisos=lancamentos_com_avisos)
+    # A lógica GET permanece a mesma que já tínhamos implementado
+    else: # Método GET
+        lancamentos_validos_sessao = session.get('lancamentos_validos', [])
+        profissionais_ativos = User.query.filter_by(inativado_em=None).order_by(User.nome_completo).all()
+        mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in profissionais_ativos}
+
+        lancamentos_para_revisao = []
+        for lanc_original in lancamentos_validos_sessao:
+            nome_planilha = lanc_original.get('PROFISSIONAL', '')
+            nome_normalizado = normalizar_texto(nome_planilha)
+            usuario_correspondente = mapa_usuarios.get(nome_normalizado)
+            id_correspondente = usuario_correspondente.id if usuario_correspondente else None
+            
+            lancamentos_para_revisao.append({
+                'original': lanc_original,
+                'match_user_id': id_correspondente
+            })
+
+        return render_template('revisar_importacao.html',
+                               lancamentos_para_revisao=lancamentos_para_revisao,
+                               lancamentos_com_avisos=lancamentos_com_avisos,
+                               profissionais=profissionais_ativos)
 def _gerar_dados_extrato(profissional_id, data_inicio_str, data_fim_str):
     """
     Busca e processa os dados para o extrato de um único profissional.

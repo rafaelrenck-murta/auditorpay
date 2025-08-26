@@ -2,76 +2,204 @@
 {% block page_title %}Revisar Importação{% endblock %}
 
 {% block content %}
-<header class="page-header">
-    <h1>Revisar Importação</h1>
-    <p class="text-secondary">O assistente de IA analisou seu arquivo. Por favor, revise os dados e avisos antes de confirmar.</p>
-</header>
-
-{% if lancamentos_com_avisos %}
-<article class="form-card" style="border-left: 5px solid #ffc107; margin-bottom: 2.5rem;">
-    <div class="table-container">
-        <table>
-            <tbody>
-                {% for aviso in lancamentos_com_avisos %}
-                <tr>
-                    <td>{{ aviso.dados.PROFISSIONAL }}</td>
-                    <td>{{ aviso.dados.QUANTIDADE }}</td>
-                    <td>{{ aviso.mensagem }}</td>
-                    <td>
-                        {% if aviso.tipo == 'CONTRATO_INEXISTENTE' %}
-                            <a href="{{ url_for('detalhe_usuario_page', id=aviso.id_usuario) }}" class="btn-sm outline" target="_blank">Criar Contrato</a>
-                        {% elif aviso.tipo == 'DUPLICIDADE_TRANSACIONAL' %}
-                            <span class="text-secondary" style="font-style: italic;">Ignorar Lançamento</span>
-                        {% elif aviso.tipo in ['ATIVIDADE_ATIPICA', 'GEOGRAFIA_INCOMUM'] %}
-                            <span class="text-secondary" style="font-style: italic;">Revisão Manual</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+<form method="POST" action="{{ url_for('revisar_importacao') }}" class="import-review">
+  <header class="page-header">
+    <div class="title-wrap">
+      <span class="icon-pill"><i data-lucide="clipboard-check"></i></span>
+      <div>
+        <h1>Revisar Importação</h1>
+        <p class="subtitle">Valide os itens, corrija associações e confirme a importação.</p>
+      </div>
     </div>
-</article>
-{% endif %}
+    <div class="header-controls">
+      <a href="{{ url_for('lancamentos_page') }}" class="button outline">
+        <i data-lucide="x"></i>
+        Cancelar
+      </a>
+      <button type="submit" class="btn btn-primary">
+        <i data-lucide="check-circle"></i>
+        <span>Confirmar e Importar Válidos</span>
+      </button>
+    </div>
+  </header>
 
-<article class="data-list-card">
-    <header class="card-header">
-        <h3><i data-lucide="check-circle"></i> Lançamentos Válidos Prontos para Importar ({{ lancamentos_validos|length }})</h3>
+  {% if lancamentos_com_avisos %}
+  <article class="data-list-card" aria-live="polite" style="margin-bottom: 1.25rem;">
+    <header class="card-header" style="border-left: 4px solid var(--cor-perigo);">
+      <h3>
+        <i data-lucide="alert-triangle"></i>
+        Lançamentos com Avisos <span class="muted">(não serão importados)</span>
+      </h3>
     </header>
     <div class="table-container">
-        <table>
-            <thead>
-                <tr>
-                    <th>Profissional</th>
-                    <th>Estado (UF)</th>
-                    <th>Quantidade</th>
-                    </tr>
-            </thead>
-            <tbody>
-                {% for lancamento in lancamentos_validos %}
-                <tr>
-                    <td>{{ lancamento.PROFISSIONAL }}</td>
-                    <td>{{ lancamento.ESTADO or 'N/A' }}</td>
-                    <td>{{ lancamento.QUANTIDADE }}</td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="3" style="text-align: center; padding: 2rem;">
-                        Não há lançamentos válidos para importar.
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        </div>
-</article>
+      <table>
+        <thead>
+          <tr>
+            <th>Profissional da Planilha</th>
+            <th style="width: 120px;">Quantidade</th>
+            <th>Aviso</th>
+            <th style="width: 200px;">Ação Corretiva</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for aviso in lancamentos_com_avisos %}
+          <tr>
+            <td>{{ aviso.dados.PROFISSIONAL }}</td>
+            <td>{{ aviso.dados.QUANTIDADE }}</td>
+            <td>
+              <span class="status-badge status-warning" style="text-transform:none; font-weight:600;">{{ aviso.mensagem }}</span>
+            </td>
+            <td>
+              <a href="{{ url_for('detalhe_usuario_page', id=aviso.id_usuario) if aviso.id_usuario else '#' }}" class="btn btn-sm" target="_blank">
+                <i data-lucide="file-sliders"></i>
+                <span>Ver/Criar Contrato</span>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+  {% endif %}
 
-<footer class="form-footer" style="background: var(--cor-superficie); padding: 1.5rem 2.5rem; border-radius: var(--raio-borda); margin-top: 1.5rem; display: flex; justify-content: flex-end; align-items: center; gap: 1rem;">
-    <a href="{{ url_for('lancamentos_page') }}" role="button" class="secondary outline">Cancelar Importação</a>
-    <form method="POST" action="{{ url_for('revisar_importacao') }}" style="display: inline;">
-        <button type="submit" class="btn-primary" {% if not lancamentos_validos %}disabled{% endif %}>
-            Confirmar e Importar {{ lancamentos_validos|length }} Lançamento(s) Válido(s)
-        </button>
-    </form>
-</footer>
+  <article class="data-list-card">
+    <header class="card-header" style="border-left: 4px solid var(--cor-sucesso);">
+      <h3>
+        <i data-lucide="list-checks"></i>
+        Lançamentos Válidos Prontos para Importar
+        <span class="muted">({{ lancamentos_validos|length }})</span>
+      </h3>
+      <div class="header-controls" style="margin-left:auto; gap:.5rem;">
+        <label class="select-all">
+          <input type="checkbox" id="master-check" checked>
+          <span>Selecionar todos</span>
+        </label>
+        <span class="muted">Selecionados: <strong id="sel-count">0</strong></span>
+      </div>
+    </header>
+
+    <div class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 5%; text-align: center;">Importar?</th>
+            <th>Profissional (corrija se necessário)</th>
+            <th style="width: 120px;">Estado (UF)</th>
+            <th style="width: 120px;">Quantidade</th>
+            <th style="width: 5%; text-align: center;">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in lancamentos_para_revisao %}
+          <tr id="row-{{ loop.index0 }}" style="--i: {{ loop.index0 }};">
+            <td class="text-center">
+              <input type="checkbox" class="row-check" name="importar_lancamento" value="{{ loop.index0 }}" checked>
+            </td>
+            <td>
+              <select name="user_id_{{ loop.index0 }}" class="select2-searchable" required>
+                <option value="" disabled>-- Selecione um profissional --</option>
+                {% for p in profissionais %}
+                  <option value="{{ p.id }}" {% if p.id == item.match_user_id %}selected{% endif %}>{{ p.nome_completo }}</option>
+                {% endfor %}
+              </select>
+              {% if not item.match_user_id %}
+              <small class="help-warning">Nome original da planilha: "{{ item.original.PROFISSIONAL }}" (verifique a seleção)</small>
+              {% endif %}
+            </td>
+            <td>
+              <input type="text" name="estado_{{ loop.index0 }}" value="{{ item.original.ESTADO or 'N/A' }}" class="input-uf">
+            </td>
+            <td>
+              <input type="number" name="quantidade_{{ loop.index0 }}" value="{{ item.original.QUANTIDADE }}" min="1" required class="form-control">
+            </td>
+            <td class="text-center">
+              <button type="button" class="btn btn-sm btn-danger btn-remove-row" data-row-id="{{ loop.index0 }}" title="Excluir da importação">
+                <i data-lucide="trash-2"></i>
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</form>
+
+<style>
+  .import-review .subtitle { color: var(--cor-texto-secundario); }
+  .icon-pill { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; background: linear-gradient(135deg, var(--cor-primaria-sombra), rgba(0,0,0,0.04)); border: 1px solid var(--cor-borda); }
+  .icon-pill [data-lucide] { width: 20px; height: 20px; color: var(--cor-primaria); }
+  .muted { color: var(--cor-texto-secundario); }
+
+  .help-warning { color: #b45309; display: block; margin-top: 4px; }
+  .input-uf { max-width: 80px; }
+
+  .select-all { display: inline-flex; align-items: center; gap:.5rem; user-select: none; }
+
+  /* sticky header para tabelas longas */
+  .table-container thead th { position: sticky; top: 0; background: var(--cor-superficie); z-index: 1; }
+
+  /* remoção suave */
+  .row-hidden { opacity: .35; filter: grayscale(0.2); display: none; }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    // Select2
+    if (typeof jQuery !== 'undefined' && jQuery.fn.select2) {
+      $('.select2-searchable').select2({ placeholder: 'Selecione um profissional', width: '100%' });
+    }
+
+    // Utilidades
+    const $$ = (sel, ctx=document) => Array.from(ctx.querySelectorAll(sel));
+
+    // Contador de selecionados
+    function updateSelectedCount() {
+      const count = $$('.row-check:checked').length;
+      const el = document.getElementById('sel-count');
+      if (el) el.textContent = count;
+    }
+
+    // Master checkbox
+    const master = document.getElementById('master-check');
+    if (master) {
+      master.addEventListener('change', function(){
+        $$('.row-check').forEach(cb => {
+          if (cb.offsetParent !== null) { // ignora linhas ocultas
+            cb.checked = master.checked;
+          }
+        });
+        updateSelectedCount();
+      });
+    }
+
+    // Eventos por linha
+    $$('.row-check').forEach(cb => cb.addEventListener('change', updateSelectedCount));
+
+    // Botão remover linha
+    $$('.btn-remove-row').forEach(button => {
+      button.addEventListener('click', function() {
+        const rowIndex = this.getAttribute('data-row-id');
+        const row = document.getElementById('row-' + rowIndex);
+        const checkbox = row?.querySelector('input.row-check');
+        if (!row || !checkbox) return;
+        // Oculta a linha e desmarca o checkbox para não enviar
+        row.classList.add('row-hidden');
+        checkbox.checked = false;
+        updateSelectedCount();
+      });
+    });
+
+    // Inicia contador
+    updateSelectedCount();
+
+    // Lucide icons
+    if (window.lucide && typeof window.lucide.replace === 'function') {
+      window.lucide.replace();
+    }
+  });
+</script>
 {% endblock %}

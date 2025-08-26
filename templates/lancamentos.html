@@ -266,7 +266,7 @@ select:required:invalid { color: var(--muted); }
   </header>
 
   <div class="table-container" role="region" aria-label="Tabela de lançamentos" tabindex="0">
-    <table>
+    <table id="lancamentos-table">
       <thead>
         <tr>
           <th scope="col">Data Auditoria</th>
@@ -523,20 +523,92 @@ select:required:invalid { color: var(--muted); }
 
 {% block scripts %}
 <script>
+// IIFE (Immediately Invoked Function Expression) para encapsular o código.
 (function() {
     'use strict';
 
+    // Garante que o DOM está pronto antes de manipular qualquer elemento.
     document.addEventListener('DOMContentLoaded', () => {
 
         // =========================================================================
-        // SEÇÃO 1: FUNÇÕES GLOBAIS (HERDADAS DO BASE.HTML)
-        // Estas funções como showToast e fetchAction já foram definidas em base.html
-        // e estão disponíveis aqui porque o script da base carrega primeiro.
+        // PASSO 1: FERRAMENTAS AUXILIARES (DEFINIDAS LOCALMENTE)
+        // Para garantir que este script seja autossuficiente.
         // =========================================================================
         const $ = (selector, context = document) => context.querySelector(selector);
+        
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) { console.error("Toast container not found!"); return; }
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.textContent = message;
+            toast.setAttribute('role', 'alert');
+            container.appendChild(toast);
+            requestAnimationFrame(() => toast.classList.add('is-visible'));
+            setTimeout(() => {
+                toast.classList.remove('is-visible');
+                toast.addEventListener('transitionend', () => toast.remove(), { once: true });
+            }, 4000);
+        }
+
+        async function fetchAction(url, { method = 'POST', body = null } = {}) {
+            try {
+                const response = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: body ? JSON.stringify(body) : null,
+                    credentials: 'same-origin'
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.message || `Erro ${response.status}`);
+                return { success: true, data };
+            } catch (err) {
+                console.error('[fetchAction Error]', err);
+                return { success: false, message: err.message || 'Falha na comunicação.' };
+            }
+        }
+        
+        function showConfirmModal({ title, text, btnText = 'Confirmar', needsReason = false, callback }) {
+            const confirmModal = document.getElementById('modal-confirm');
+            if (!confirmModal) {
+                if (confirm(text)) callback(needsReason ? prompt("Motivo:") : undefined);
+                return;
+            }
+            $('#modal-confirm-title', confirmModal).textContent = title;
+            $('#modal-confirm-text', confirmModal).textContent = text;
+            $('#modal-confirm-extra', confirmModal).style.display = needsReason ? 'block' : 'none';
+            if ($('#confirm-reason', confirmModal)) $('#confirm-reason', confirmModal).value = '';
+            
+            const confirmBtn = $('#modal-confirm-btn', confirmModal);
+            confirmBtn.textContent = btnText;
+            
+            const newConfirmBtn = confirmBtn.cloneNode(true);
+            confirmBtn.parentNode.replaceChild(newConfirmBtn, confirmBtn);
+
+            newConfirmBtn.addEventListener('click', () => {
+                const reason = $('#confirm-reason', confirmModal)?.value.trim() || '';
+                if ($('#modal-confirm-extra', confirmModal).style.display === 'block' && !reason) {
+                    showToast('O motivo é obrigatório.', 'error');
+                    return;
+                }
+                if (callback) Promise.resolve(callback(reason)).finally(() => confirmModal.classList.remove('is-visible'));
+            });
+            
+            // Re-usa o modal manager global se existir, senão, mostra manualmente
+            if(window.modalManager) {
+                window.modalManager.open('modal-confirm');
+            } else {
+                confirmModal.classList.add('is-visible');
+            }
+        }
+        
+        // Expor as funções para o caso de algum outro script precisar delas (opcional)
+        window.showToast = showToast;
+        window.fetchAction = fetchAction;
+        window.showConfirmModal = showConfirmModal;
 
         // =========================================================================
-        // SEÇÃO 2: LÓGICA DAS AÇÕES DA TABELA DE LANÇAMENTOS
+        // PASSO 2: LÓGICA DAS AÇÕES DA TABELA DE LANÇAMENTOS
         // =========================================================================
         const tableContainer = $('.table-container');
         if (tableContainer) {
@@ -552,44 +624,45 @@ select:required:invalid { color: var(--muted); }
         }
 
         function handleDelete(url, itemId) {
-            window.showConfirmModal({
+            showConfirmModal({
                 title: 'Excluir Lançamento', text: 'Tem certeza? Esta ação não pode ser desfeita.', btnText: 'Excluir',
                 callback: async () => {
-                    const result = await window.fetchAction(url, { method: 'POST' });
+                    const result = await fetchAction(url);
                     if (result.success) {
-                        window.showToast(result.data.message || 'Lançamento excluído.', 'success');
+                        showToast(result.data.message || 'Lançamento excluído.', 'success');
                         const row = $(`#lancamento-row-${itemId}`);
                         if (row) {
+                            row.style.transition = 'opacity 0.3s ease';
                             row.style.opacity = '0';
                             setTimeout(() => row.remove(), 300);
                         }
-                    } else { window.showToast(result.message, 'error'); }
+                    } else { showToast(result.message, 'error'); }
                 }
             });
         }
 
         function handleConcordar(url, lancamentoId) {
-            window.showConfirmModal({
-                title: 'Concordar com Lançamento', text: 'Tem certeza que deseja concordar?', btnText: 'Concordar',
+            showConfirmModal({
+                title: 'Concordar com Lançamento', text: 'Tem certeza?', btnText: 'Concordar',
                 callback: async () => {
-                    const result = await window.fetchAction(url, { method: 'POST' });
+                    const result = await fetchAction(url);
                     if (result.success) {
-                        window.showToast(result.data.message || 'Ação registrada.', 'success');
+                        showToast(result.data.message || 'Ação registada.', 'success');
                         updateRowStatus(lancamentoId, result.data.novo_status);
-                    } else { window.showToast(result.message, 'error'); }
+                    } else { showToast(result.message, 'error'); }
                 }
             });
         }
 
         function handleDiscordar(url, lancamentoId) {
-            window.showConfirmModal({
-                title: 'Discordar do Lançamento', text: 'Por favor, informe o motivo da discordância.', btnText: 'Enviar Discordância', needsReason: true,
+            showConfirmModal({
+                title: 'Discordar do Lançamento', text: 'Por favor, informe o motivo.', btnText: 'Enviar Discordância', needsReason: true,
                 callback: async (motivo) => {
-                    const result = await window.fetchAction(url, { method: 'POST', body: { motivo } });
+                    const result = await fetchAction(url, { body: { motivo } });
                     if (result.success) {
-                        window.showToast(result.data.message || 'Ação registrada.', 'success');
+                        showToast(result.data.message || 'Ação registada.', 'success');
                         updateRowStatus(lancamentoId, result.data.novo_status, motivo);
-                    } else { window.showToast(result.message, 'error'); }
+                    } else { showToast(result.message, 'error'); }
                 }
             });
         }
@@ -604,34 +677,33 @@ select:required:invalid { color: var(--muted); }
         }
 
         const btnExtrato = document.getElementById('btn-gerar-meu-extrato');
-    if (btnExtrato) {
-      btnExtrato.addEventListener('click', async () => {
-        btnExtrato.disabled = true;
-        const label = btnExtrato.querySelector('span');
-        const originalText = label?.textContent || '';
-        if (label) label.textContent = 'Gerando...';
-
-        try {
-          const response = await fetch("{{ url_for('api_tem_extrato_auditor') }}");
-          const result = await response.json();
-
-          if (result.tem_dados) {
-            const pdfUrl = "{{ url_for('extrato_profissional_pdf', profissional_id=current_user.id) }}";
-            window.open(pdfUrl, '_blank', 'noopener,noreferrer');
-          } else {
-            showToast('Você não possui lançamentos para gerar um extrato.', 'info');
-          }
-        } catch (error) {
-          console.error('Erro ao gerar extrato:', error);
-          showToast('Não foi possível gerar o extrato no momento.', 'error');
-        } finally {
-            btnExtrato.disabled = false;
-            if (label) label.textContent = originalText;
+        if (btnExtrato) {
+            btnExtrato.addEventListener('click', async () => {
+                btnExtrato.disabled = true;
+                const label = btnExtrato.querySelector('span');
+                const originalText = label?.textContent || '';
+                if (label) label.textContent = 'Gerando...';
+                try {
+                    const response = await fetch("{{ url_for('api_tem_extrato_auditor') }}");
+                    const result = await response.json();
+                    if (result.tem_dados) {
+                        const pdfUrl = "{{ url_for('extrato_profissional_pdf', profissional_id=current_user.id) }}";
+                        window.open(pdfUrl, '_blank', 'noopener,noreferrer');
+                    } else {
+                        showToast('Você não possui lançamentos para gerar um extrato.', 'info');
+                    }
+                } catch (error) {
+                    console.error('Erro ao gerar extrato:', error);
+                    showToast('Não foi possível gerar o extrato no momento.', 'error');
+                } finally {
+                    btnExtrato.disabled = false;
+                    if (label) label.textContent = originalText;
+                }
+            });
         }
-      });
-    }
+        
         // =========================================================================
-        // SEÇÃO 3: LÓGICA DO TOUR GUIADO
+        // PASSO 3: LÓGICA DO TOUR GUIADO
         // =========================================================================
         {% if mostrar_tour %}
             const marcarComoVisto = () => { fetch("{{ url_for('marcar_tour_visto') }}", { method: 'POST' }); };
