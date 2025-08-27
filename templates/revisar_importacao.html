@@ -32,7 +32,7 @@
       </h3>
     </header>
     <div class="table-container">
-      <table>
+      <table id="tabela-revisao-validos">
         <thead>
           <tr>
             <th>Profissional da Planilha</th>
@@ -80,7 +80,7 @@
     </header>
 
     <div class="table-container">
-      <table>
+      <table id="tabela-revisao-validos">
         <thead>
           <tr>
             <th style="width: 5%; text-align: center;">Importar?</th>
@@ -91,36 +91,40 @@
           </tr>
         </thead>
         <tbody>
-          {% for item in lancamentos_para_revisao %}
-          <tr id="row-{{ loop.index0 }}" style="--i: {{ loop.index0 }};">
-            <td class="text-center">
-              <input type="checkbox" class="row-check" name="importar_lancamento" value="{{ loop.index0 }}" checked>
-            </td>
-            <td>
-              <select name="user_id_{{ loop.index0 }}" class="select2-searchable" required>
-                <option value="" disabled>-- Selecione um profissional --</option>
-                {% for p in profissionais %}
-                  <option value="{{ p.id }}" {% if p.id == item.match_user_id %}selected{% endif %}>{{ p.nome_completo }}</option>
-                {% endfor %}
-              </select>
-              {% if not item.match_user_id %}
-              <small class="help-warning">Nome original da planilha: "{{ item.original.PROFISSIONAL }}" (verifique a seleção)</small>
-              {% endif %}
-            </td>
-            <td>
-              <input type="text" name="estado_{{ loop.index0 }}" value="{{ item.original.ESTADO or 'N/A' }}" class="input-uf">
-            </td>
-            <td>
-              <input type="number" name="quantidade_{{ loop.index0 }}" value="{{ item.original.QUANTIDADE }}" min="1" required class="form-control">
-            </td>
-            <td class="text-center">
-              <button type="button" class="btn btn-sm btn-danger btn-remove-row" data-row-id="{{ loop.index0 }}" title="Excluir da importação">
-                <i data-lucide="trash-2"></i>
-              </button>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
+    {% for item in lancamentos_para_revisao %}
+    <tr id="row-{{ loop.index0 }}">
+        <td style="text-align: center;">
+            <input type="checkbox" name="importar_lancamento" value="{{ loop.index0 }}" checked>
+        </td>
+        <td>
+            <div class="profissional-display">
+                <span class="nome-profissional">
+                    {% if item.match_user %}
+                        {{ item.match_user.nome_completo }}
+                    {% else %}
+                        <span style="color: #dc2626;">Nenhuma correspondência encontrada</span>
+                    {% endif %}
+                </span>
+                <button type="button" class="btn btn-sm btn-change-user" data-row-index="{{ loop.index0 }}">Alterar</button>
+            </div>
+            <div class="profissional-select-container" style="display: none;"></div>
+            <input type="hidden" name="user_id_{{ loop.index0 }}" value="{{ item.match_user.id if item.match_user else '' }}">
+            <small style="color: #64748b; display: block; margin-top: 4px;">
+                Nome original da planilha: "{{ item.original.PROFISSIONAL }}"
+            </small>
+        </td>
+        <td>
+            <input type="text" name="estado_{{ loop.index0 }}" value="{{ item.original.ESTADO or 'N/A' }}" style="max-width: 80px;">
+        </td>
+        <td>
+            <input type="number" name="quantidade_{{ loop.index0 }}" value="{{ item.original.QUANTIDADE }}" min="1" required class="form-control">
+        </td>
+        <td style="text-align: center;">
+            <button type="button" class="btn btn-sm btn-danger btn-remove-row" data-row-id="{{ loop.index0 }}"><i data-lucide="trash-2"></i></button>
+        </td>
+    </tr>
+    {% endfor %}
+</tbody>
       </table>
     </div>
   </article>
@@ -147,59 +151,80 @@
 
 {% block scripts %}
 <script>
-  document.addEventListener('DOMContentLoaded', function() {
-    // Select2
-    if (typeof jQuery !== 'undefined' && jQuery.fn.select2) {
-      $('.select2-searchable').select2({ placeholder: 'Selecione um profissional', width: '100%' });
-    }
+    // Passa a lista de profissionais do Flask (app.py) para uma variável JavaScript global nesta página
+    const todosProfissionais = {{ profissionais_json | safe }};
 
-    // Utilidades
-    const $$ = (sel, ctx=document) => Array.from(ctx.querySelectorAll(sel));
+    document.addEventListener('DOMContentLoaded', function() {
+        // Usa o ID que acabámos de adicionar à tabela
+        const tabela = document.querySelector('#tabela-revisao-validos'); 
+        
+        // PASSO DE VERIFICAÇÃO: Se não encontrar a tabela, avisa no console.
+        if (!tabela) {
+            console.error("ERRO CRÍTICO: A tabela com o id 'tabela-revisao-validos' não foi encontrada. O script não pode continuar.");
+            return;
+        }
 
-    // Contador de selecionados
-    function updateSelectedCount() {
-      const count = $$('.row-check:checked').length;
-      const el = document.getElementById('sel-count');
-      if (el) el.textContent = count;
-    }
+        console.log("SUCESSO: Tabela de revisão encontrada. A monitorizar cliques...");
 
-    // Master checkbox
-    const master = document.getElementById('master-check');
-    if (master) {
-      master.addEventListener('change', function(){
-        $$('.row-check').forEach(cb => {
-          if (cb.offsetParent !== null) { // ignora linhas ocultas
-            cb.checked = master.checked;
-          }
+        tabela.addEventListener('click', function(event) {
+            const changeBtn = event.target.closest('.btn-change-user');
+            const removeBtn = event.target.closest('.btn-remove-row');
+
+            // --- Lógica para o botão "Alterar" ---
+            if (changeBtn) {
+                console.log("Botão 'Alterar' clicado!");
+                const rowIndex = changeBtn.dataset.rowIndex;
+                const row = document.getElementById(`row-${rowIndex}`);
+                if (!row) return;
+
+                const displayDiv = row.querySelector('.profissional-display');
+                const selectContainer = row.querySelector('.profissional-select-container');
+                const hiddenInput = row.querySelector(`input[name="user_id_${rowIndex}"]`);
+
+                // Esconde o texto e o botão "Alterar" para dar lugar ao dropdown
+                displayDiv.style.display = 'none';
+
+                // Cria o elemento <select>
+                const selectEl = document.createElement('select');
+                
+                // Popula o select com todos os profissionais da nossa variável JS
+                todosProfissionais.forEach(prof => {
+                    const option = document.createElement('option');
+                    option.value = prof.id;
+                    option.textContent = prof.text;
+                    // Pré-seleciona o profissional que já estava associado
+                    if (prof.id == hiddenInput.value) {
+                        option.selected = true;
+                    }
+                    selectEl.appendChild(option);
+                });
+
+                // Atualiza o valor do profissional quando a seleção muda
+                selectEl.addEventListener('change', () => {
+                    hiddenInput.value = selectEl.value;
+                });
+                
+                // Adiciona o <select> à página e o inicializa com a biblioteca Select2
+                selectContainer.innerHTML = ''; // Limpa antes de adicionar
+                selectContainer.appendChild(selectEl);
+                if (typeof jQuery !== 'undefined' && jQuery.fn.select2) {
+                    jQuery(selectEl).select2({ width: '100%' });
+                }
+                selectContainer.style.display = 'block';
+            }
+
+            // --- Lógica para o botão "Remover" (lixeira) ---
+            if (removeBtn) {
+                console.log("Botão 'Remover' clicado!");
+                const rowIndex = removeBtn.dataset.rowId;
+                const row = document.getElementById('row-' + rowIndex);
+                const checkbox = row.querySelector('input[type="checkbox"]');
+                if (row && checkbox) {
+                    row.style.display = 'none';
+                    checkbox.checked = false; // Garante que não será importado
+                }
+            }
         });
-        updateSelectedCount();
-      });
-    }
-
-    // Eventos por linha
-    $$('.row-check').forEach(cb => cb.addEventListener('change', updateSelectedCount));
-
-    // Botão remover linha
-    $$('.btn-remove-row').forEach(button => {
-      button.addEventListener('click', function() {
-        const rowIndex = this.getAttribute('data-row-id');
-        const row = document.getElementById('row-' + rowIndex);
-        const checkbox = row?.querySelector('input.row-check');
-        if (!row || !checkbox) return;
-        // Oculta a linha e desmarca o checkbox para não enviar
-        row.classList.add('row-hidden');
-        checkbox.checked = false;
-        updateSelectedCount();
-      });
     });
-
-    // Inicia contador
-    updateSelectedCount();
-
-    // Lucide icons
-    if (window.lucide && typeof window.lucide.replace === 'function') {
-      window.lucide.replace();
-    }
-  });
 </script>
 {% endblock %}

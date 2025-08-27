@@ -20,6 +20,7 @@ import re    # Adicione este import no topo do seu app.py
 from io import BytesIO
 import zipfile
 from flask import jsonify
+import json
 import numpy as np
 from dotenv import load_dotenv
 from flask import current_app
@@ -3374,26 +3375,32 @@ def revisar_importacao():
 
     # A lógica GET permanece a mesma que já tínhamos implementado
     else: # Método GET
+        # Import json no topo do seu app.py se ainda não o tiver: import json
         lancamentos_validos_sessao = session.get('lancamentos_validos', [])
+        lancamentos_com_avisos = session.get('lancamentos_com_avisos', [])
+        
         profissionais_ativos = User.query.filter_by(inativado_em=None).order_by(User.nome_completo).all()
+        
+        # Converte a lista de profissionais para um formato JSON que o JavaScript consegue ler
+        profissionais_json = json.dumps([{'id': p.id, 'text': p.nome_completo} for p in profissionais_ativos])
+        
+        # Lógica de correspondência que já tínhamos, agora passa o objeto User inteiro
         mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in profissionais_ativos}
-
         lancamentos_para_revisao = []
         for lanc_original in lancamentos_validos_sessao:
             nome_planilha = lanc_original.get('PROFISSIONAL', '')
             nome_normalizado = normalizar_texto(nome_planilha)
             usuario_correspondente = mapa_usuarios.get(nome_normalizado)
-            id_correspondente = usuario_correspondente.id if usuario_correspondente else None
             
             lancamentos_para_revisao.append({
                 'original': lanc_original,
-                'match_user_id': id_correspondente
+                'match_user': usuario_correspondente # Passa o objeto User inteiro
             })
 
         return render_template('revisar_importacao.html',
                                lancamentos_para_revisao=lancamentos_para_revisao,
                                lancamentos_com_avisos=lancamentos_com_avisos,
-                               profissionais=profissionais_ativos)
+                               profissionais_json=profissionais_json) # Envia a nova lista em JSON
 def _gerar_dados_extrato(profissional_id, data_inicio_str, data_fim_str):
     """
     Busca e processa os dados para o extrato de um único profissional.
@@ -3823,42 +3830,44 @@ def adicionar_ajuste():
         flash(f'Ocorreu um erro inesperado ao salvar o ajuste: {e}', 'danger')
 
     return redirect(url_for('detalhe_usuario_page', id=id_user))
-@app.route('/financeiro/gerar_remessa')
+@app.route('/financeiro/gerar_remessa', methods=['POST']) # Rota agora aceita POST
 @login_required
 def gerar_remessa_bancaria():
     try:
-        # --- 1. BUSCA E FILTRA OS DADOS (Lógica Refatorada) ---
-        data_inicio_str = request.args.get('data_inicio')
-        data_fim_str = request.args.get('data_fim')
-        profissional_id = request.args.get('profissional_id', type=int)
+        # =========================================================================
+        # PASSO 1: LER OS DADOS DO FORMULÁRIO DO MODAL
+        # =========================================================================
+        ids_profissionais_selecionados = request.form.getlist('profissionais_selecionados', type=int)
 
-        data_inicio, data_fim = None, None
-        if data_inicio_str: data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
-        if data_fim_str: data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
+        if not ids_profissionais_selecionados:
+            flash("Nenhum profissional foi selecionado no lote de pagamento.", "warning")
+            return redirect(url_for('financeiro_page'))
 
-        query_lanc = db.session.query(Lancamento.id_user, func.sum(Lancamento.valor_total_repasse)).filter(Lancamento.status_aprovacao == 'Aprovado')
-        query_ajust = db.session.query(Ajuste.id_user, func.sum(Ajuste.valor))
-
-        if not current_user.pode('acessar_financeiro'):
-            query_lanc = query_lanc.filter(Lancamento.id_user == current_user.id)
-            query_ajust = query_ajust.filter(Ajuste.id_user == current_user.id)
-        if profissional_id:
-            query_lanc = query_lanc.filter(Lancamento.id_user == profissional_id)
-            query_ajust = query_ajust.filter(Ajuste.id_user == profissional_id)
-        if data_inicio:
-            query_lanc = query_lanc.filter(Lancamento.data >= data_inicio)
-            query_ajust = query_ajust.filter(Ajuste.data_competencia >= data_inicio)
-        if data_fim:
-            query_lanc = query_lanc.filter(Lancamento.data <= data_fim)
-            query_ajust = query_ajust.filter(Ajuste.data_competencia <= data_fim)
+        # =========================================================================
+        # PASSO 2: BUSCAR E CALCULAR OS VALORES (APENAS PARA OS SELECIONADOS)
+        # =========================================================================
         
-        lancamentos_dict = dict(query_lanc.group_by(Lancamento.id_user).all())
-        ajustes_dict = dict(query_ajust.group_by(Ajuste.id_user).all())
+        # Busca os totais de Lançamentos Aprovados para os profissionais selecionados
+        query_lanc = db.session.query(
+            Lancamento.id_user, func.sum(Lancamento.valor_total_repasse)
+        ).filter(
+            Lancamento.status_aprovacao == 'Aprovado',
+            Lancamento.id_user.in_(ids_profissionais_selecionados)
+        ).group_by(Lancamento.id_user).all()
+        lancamentos_dict = dict(query_lanc)
 
-        todos_user_ids = set(lancamentos_dict.keys()) | set(ajustes_dict.keys())
-        
+        # Busca os totais de Ajustes Pendentes para os profissionais selecionados
+        query_ajust = db.session.query(
+            Ajuste.id_user, func.sum(Ajuste.valor)
+        ).filter(
+            Ajuste.status == 'Pendente',
+            Ajuste.id_user.in_(ids_profissionais_selecionados)
+        ).group_by(Ajuste.id_user).all()
+        ajustes_dict = dict(query_ajust)
+
+        # Consolida os valores finais
         resumo_final_pagamentos = []
-        for user_id in todos_user_ids:
+        for user_id in ids_profissionais_selecionados:
             total_repasse = float(lancamentos_dict.get(user_id) or 0.0)
             total_ajustes = float(ajustes_dict.get(user_id) or 0.0)
             valor_final = total_repasse + total_ajustes
@@ -3872,21 +3881,19 @@ def gerar_remessa_bancaria():
                     })
         
         if not resumo_final_pagamentos:
-            flash("Não há pagamentos a serem processados para os filtros selecionados.", "warning")
+            flash("Nenhum pagamento com valor positivo encontrado para os profissionais selecionados.", "warning")
             return redirect(url_for('financeiro_page'))
         
-        # --- 2. MONTAGEM MANUAL DO FICHEIRO CNAB 240 (BRADESCO) ---
-        
-         # --- INÍCIO DO NOVO BLOCO ---
-        # Busca todas as configurações de uma só vez para otimizar
+        # =========================================================================
+        # PASSO 3: MONTAGEM DO FICHEIRO CNAB (SEU CÓDIGO ORIGINAL COMPLETO)
+        # =========================================================================
         configs_db = Configuracao.query.all()
         configs = {c.chave: c.valor for c in configs_db}
 
-        # Monta o dicionário dinamicamente
         dados_empresa = {
             'cnpj': configs.get('EMPRESA_CNPJ', ''),
             'nome': configs.get('EMPRESA_NOME', ''),
-            'banco_codigo': configs.get('CNAB_BANCO_CODIGO', '237'), # Exemplo com valor padrão
+            'banco_codigo': configs.get('CNAB_BANCO_CODIGO', '237'),
             'agencia': configs.get('CNAB_AGENCIA', ''),
             'agencia_dv': configs.get('CNAB_AGENCIA_DV', ''),
             'conta': configs.get('CNAB_CONTA', ''),

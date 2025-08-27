@@ -147,6 +147,13 @@
         opacity: 1;
         transform: translateY(0); /* Move para a posição original */
     }
+     .remessa-filters {
+        display: flex;
+        gap: 1rem;
+        align-items: flex-end;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--border);
+    }
 </style>
 {% endblock %}
 
@@ -187,7 +194,10 @@
                         </li>
                     </ul>
                 </details>
-                <button type="submit" class="btn-primary" form="main-controls-form" formaction="{{ url_for('gerar_remessa_bancaria') }}"><i data-lucide="download-cloud"></i> <span>Gerar Remessa</span></button>
+                <button type="button" class="btn-primary" data-modal-target="modal-gerar-remessa">
+    <i data-lucide="download-cloud"></i>
+    <span>Gerar Remessa</span>
+</button>
                 <button type="submit" class="btn-secondary outline" form="main-controls-form" formaction="{{ url_for('exportar_conta_azul') }}"><i data-lucide="sheet"></i> <span>Exportar (Conta Azul)</span></button>
             </form>
             <a href="{{ url_for('relatorios_page') }}" role="button" class="outline"><i data-lucide="file-text"></i> <span>Relatórios</span></a>
@@ -500,6 +510,84 @@
             </form>
         </div>
     </div>
+    <div id="modal-gerar-remessa" class="modal-overlay" aria-hidden="true">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="remessa-title" style="max-width: 800px;">
+        
+        <form action="{{ url_for('gerar_remessa_bancaria') }}" method="POST">
+            
+            <header class="modal-header">
+                <h3 id="remessa-title"><i data-lucide="mail-plus"></i> Gerar Ficheiro de Remessa</h3>
+                <button type="button" class="close-btn" aria-label="Fechar modal">&times;</button>
+            </header>
+
+            <div class="modal-body">
+                <p class="text-secondary" style="margin-top:0;">
+                    Selecione os profissionais que deseja incluir neste lote de pagamento. O valor final a pagar para cada um já inclui os lançamentos aprovados e os ajustes pendentes.
+                </p>
+
+                <div class="remessa-filters">
+                    <div class="form-group" style="flex-grow: 1;">
+                        <label for="search-profissional">Pesquisar Profissional</label>
+                        <input type="text" id="search-profissional" placeholder="Digite um nome para filtrar a lista...">
+                    </div>
+                    <div class="form-group">
+                        <label for="filter-nf-status">Status da NF</label>
+                        <select id="filter-nf-status" disabled>
+                            <option value="todos">Todos</option>
+                            <option value="com_nf">Com NF enviada</option>
+                            <option value="sem_nf">Pendente de NF</option>
+                        </select>
+                        <small style="display: block;">(Funcionalidade futura)</small>
+                    </div>
+                </div>
+
+                <div class="table-container" style="max-height: 40vh; margin-top: 1rem;">
+                    <table id="tabela-selecao-remessa">
+                        <thead>
+                            <tr>
+                                <th style="width: 5%;">
+                                    <input type="checkbox" id="select-all-profissionais" title="Selecionar Todos">
+                                </th>
+                                <th>Profissional</th>
+                                <th style="text-align: right;">Valor a Pagar (R$)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for pagamento in resumo_pagamentos %}
+                                {% if pagamento.valor_final > 0 %}
+                                    <tr class="profissional-row" data-nome="{{ pagamento.profissional|lower }}">
+                                        <td>
+                                            <input type="checkbox" name="profissionais_selecionados" value="{{ pagamento.user_id }}" class="check-profissional">
+                                        </td>
+                                        <td>{{ pagamento.profissional }}</td>
+                                        <td style="text-align: right;">
+                                            <strong>{{ "%.2f"|format(pagamento.valor_final|float)|replace('.', ',') }}</strong>
+                                        </td>
+                                    </tr>
+                                {% endif %}
+                            {% else %}
+                                <tr>
+                                    <td colspan="3" style="text-align: center; padding: 2rem;">
+                                        Nenhum pagamento aprovado para ser liberado.
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <footer class="modal-footer">
+                <button type="button" class="btn btn-secondary close-btn">Cancelar</button>
+                <button type="submit" class="btn btn-primary" id="btn-confirmar-remessa">
+                    <i data-lucide="download-cloud"></i>
+                    <span>Gerar Remessa para Selecionados</span>
+                </button>
+            </footer>
+
+        </form>
+    </div>
+</div>
 {% endblock %}
 
 
@@ -508,11 +596,19 @@
 document.addEventListener('DOMContentLoaded', function () {
     
     // =========================================================================
-    //  SEÇÃO 1: FUNÇÕES GLOBAIS E DE APOIO (ESTÁVEIS)
+    //  SEÇÃO 1: FUNÇÕES GLOBAIS E DE APOIO
     // =========================================================================
+
+    /**
+     * @description Realiza uma requisição assíncrona (fetch) para o servidor com tratamento de erros e callbacks.
+     * @param {string} url - O endpoint para o qual a requisição será enviada.
+     * @param {object} options - Configurações da requisição (método, headers, body).
+     * @param {function} onSuccess - Função a ser executada em caso de sucesso.
+     */
     const fetchAction = (url, options = {}, onSuccess = null) => {
         options.method = options.method || 'POST';
         options.headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+        
         fetch(url, options)
             .then(response => response.json().catch(() => response.text()).then(data => ({ ok: response.ok, data })))
             .then(({ ok, data }) => {
@@ -520,12 +616,12 @@ document.addEventListener('DOMContentLoaded', function () {
                     const message = data.message || (typeof data === 'string' ? data : 'Erro desconhecido.');
                     throw new Error(message);
                 }
-                if (data.success || response.ok) {
+                if (data.success || ok) {
                     if (onSuccess) {
                         onSuccess(data); // Executa a função de sucesso customizada
                     } else {
                         alert(data.message || 'Ação realizada com sucesso!');
-                        location.reload(); // Comportamento padrão
+                        location.reload(); // Comportamento padrão: recarrega a página
                     }
                 } else {
                     alert(data.message || 'A ação falhou.');
@@ -537,37 +633,62 @@ document.addEventListener('DOMContentLoaded', function () {
             });
     };
 
+    /**
+     * @description Torna um modal visível.
+     * @param {HTMLElement} modal - O elemento do modal.
+     */
     const openModal = (modal) => modal?.classList.add('is-visible');
+
+    /**
+     * @description Esconde um modal.
+     * @param {HTMLElement} modal - O elemento do modal.
+     */
     const closeModal = (modal) => modal?.classList.remove('is-visible');
 
+    /**
+     * @description Exibe um modal de confirmação genérico para ações.
+     * @param {object} config - Objeto de configuração.
+     * @param {string} config.title - Título do modal.
+     * @param {string} config.message - Mensagem de confirmação.
+     * @param {function} config.onConfirm - Função a ser executada ao confirmar.
+     * @param {boolean} [config.requiresInput=false] - Se o modal deve ter um campo de texto (ex: justificativa).
+     * @param {string} [config.inputLabel='Justificativa:'] - Rótulo para o campo de texto.
+     * @param {string} [config.confirmClass='btn-danger'] - Classe CSS para o botão de confirmação.
+     */
     const showConfirmationModal = ({ title, message, onConfirm, requiresInput = false, inputLabel = 'Justificativa:', confirmClass = 'btn-danger' }) => {
         const modal = document.getElementById('confirmation-modal');
         const form = document.getElementById('confirmation-form');
+        
+        // Se o modal customizado não existir, usa o confirm padrão do navegador
         if (!modal || !form) {
-            // Fallback para o confirm do navegador se o modal não existir
             if (confirm(`${title}\n${message}`)) {
                 onConfirm(requiresInput ? prompt(inputLabel) : null);
             }
             return;
         }
+
         modal.querySelector('#confirmation-modal-title').textContent = title;
         modal.querySelector('#confirmation-modal-message').textContent = message;
+        
         const inputContainer = modal.querySelector('#confirmation-modal-input-container');
         const inputField = modal.querySelector('#confirmation-modal-input');
         inputContainer.style.display = requiresInput ? 'block' : 'none';
         modal.querySelector('#confirmation-modal-input-label').textContent = inputLabel;
         inputField.value = '';
+        
         const confirmBtn = modal.querySelector('#confirmation-modal-confirm-btn');
-        confirmBtn.className = '';
-        confirmBtn.classList.add(confirmClass, 'btn');
+        confirmBtn.className = `btn ${confirmClass}`;
+        
         const formHandler = (event) => {
             event.preventDefault();
             const inputValue = requiresInput ? inputField.value : null;
             onConfirm(inputValue);
             closeModal(modal);
-            form.removeEventListener('submit', formHandler);
         };
+        
+        form.removeEventListener('submit', formHandler); // Remove listeners antigos
         form.addEventListener('submit', formHandler, { once: true });
+        
         openModal(modal);
     };
 
@@ -576,13 +697,13 @@ document.addEventListener('DOMContentLoaded', function () {
     // =========================================================================
     const tabsContainer = document.querySelector('.card-tabs');
     if (tabsContainer) {
-        const tabButtons = tabsContainer.querySelectorAll('.tab-button');
-        const tabContents = tabsContainer.querySelectorAll('.tab-content');
         tabsContainer.addEventListener('click', (e) => {
             const button = e.target.closest('.tab-button');
             if (!button) return;
-            tabButtons.forEach(btn => btn.classList.remove('active'));
-            tabContents.forEach(content => content.classList.remove('active'));
+
+            tabsContainer.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
+            tabsContainer.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+
             button.classList.add('active');
             const targetContent = document.querySelector(button.dataset.target);
             targetContent?.classList.add('active');
@@ -590,7 +711,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // =========================================================================
-    //  NOVA SEÇÃO ADICIONADA: LÓGICA DA ABA "HISTÓRICO DE LANÇAMENTOS"
+    //  SEÇÃO 3: LÓGICA DA ABA "HISTÓRICO DE LANÇAMENTOS"
     // =========================================================================
     const formDetalhes = document.getElementById('form-massa-detalhes');
     if (formDetalhes) {
@@ -598,28 +719,20 @@ document.addEventListener('DOMContentLoaded', function () {
         const rowCheckboxes = formDetalhes.querySelectorAll('.row-checkbox');
         const bulkActionButtons = formDetalhes.querySelectorAll('.bulk-action-btn');
 
-        // Função para habilitar/desabilitar botões de ação em massa
         const updateDetalhesButtonsState = () => {
             const anySelected = Array.from(rowCheckboxes).some(cb => cb.checked);
-            bulkActionButtons.forEach(btn => {
-                btn.disabled = !anySelected;
-            });
+            bulkActionButtons.forEach(btn => btn.disabled = !anySelected);
         };
 
-        // Evento para o checkbox "Selecionar Todos"
         if (selectAllCheckbox) {
             selectAllCheckbox.addEventListener('change', () => {
-                rowCheckboxes.forEach(cb => {
-                    cb.checked = selectAllCheckbox.checked;
-                });
+                rowCheckboxes.forEach(cb => cb.checked = selectAllCheckbox.checked);
                 updateDetalhesButtonsState();
             });
         }
 
-        // Eventos para os checkboxes individuais das linhas
         rowCheckboxes.forEach(cb => {
             cb.addEventListener('change', () => {
-                // Se um for desmarcado, desmarca o "Selecionar Todos"
                 if (!cb.checked && selectAllCheckbox) {
                     selectAllCheckbox.checked = false;
                 }
@@ -627,19 +740,19 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         });
 
-        // Verifica o estado inicial ao carregar a página
-        updateDetalhesButtonsState();
+        updateDetalhesButtonsState(); // Estado inicial
     }
 
     // =========================================================================
-    //  SEÇÃO 3: LÓGICA DA ABA "LIBERAR PAGAMENTOS" (FUNCIONALIDADE RESTAURADA)
+    //  SEÇÃO 4: LÓGICA DA ABA "LIBERAR PAGAMENTOS"
     // =========================================================================
     const tabelaLiberacao = document.getElementById('tabela-liberacao');
     if (tabelaLiberacao) {
         // Lógica para expandir/recolher detalhes do profissional
         tabelaLiberacao.querySelectorAll('.professional-summary-row').forEach(row => {
             row.addEventListener('click', (e) => {
-                if (e.target.tagName === 'INPUT') return;
+                if (e.target.tagName === 'INPUT') return; // Não expande se clicar no checkbox
+                
                 const detailsRow = row.nextElementSibling;
                 if (detailsRow && detailsRow.classList.contains('professional-details-row')) {
                     const icon = row.querySelector('.fas');
@@ -653,7 +766,7 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         });
 
-        // Lógica para o botão "Liberar Selecionados" aparecer (RESTAURADA)
+        // Lógica para o botão "Liberar Selecionados"
         const formLiberacao = document.getElementById('form-liberacao');
         const btnLiberar = document.getElementById('btn-liberar-pagamentos');
         if (formLiberacao && btnLiberar) {
@@ -662,6 +775,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 const checkedCount = formLiberacao.querySelectorAll('.check-profissional:checked, .check-item:checked').length;
                 btnLiberar.classList.toggle('visible', checkedCount > 0);
             };
+            
             checkboxes.forEach(checkbox => checkbox.addEventListener('change', updateLiberarButtonVisibility));
             updateLiberarButtonVisibility(); // Verifica o estado inicial
         }
@@ -673,14 +787,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 tabelaLiberacao.querySelectorAll('.check-profissional, .check-item').forEach(function(checkbox) {
                     checkbox.checked = e.target.checked;
                 });
-                // Dispara a atualização da visibilidade do botão
-                btnLiberar.dispatchEvent(new Event('change'));
+                // Atualiza a visibilidade do botão diretamente
+                if (btnLiberar) {
+                   const event = new Event('change', { bubbles: true });
+                   tabelaLiberacao.querySelector('.check-profissional, .check-item')?.dispatchEvent(event);
+                }
             });
         }
     }
 
     // =========================================================================
-    //  SEÇÃO 4: LÓGICA DA ABA "PAGAMENTOS LIBERADOS" (CORRIGIDA)
+    //  SEÇÃO 5: LÓGICA DA ABA "PAGAMENTOS LIBERADOS"
     // =========================================================================
     const formPagamentos = document.getElementById('form-pagamentos-liberados');
     if (formPagamentos) {
@@ -770,16 +887,17 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         });
 
-        toggleMassaButton();
+        toggleMassaButton(); // Estado inicial
     }
+    
     // =========================================================================
-    //  SEÇÃO 5: GESTOR DE EVENTOS CENTRALIZADO (LÓGICA ORIGINAL RESTAURADA E COMPLETA)
+    //  SEÇÃO 6: GESTOR DE EVENTOS CENTRALIZADO
     // =========================================================================
     document.body.addEventListener('click', (event) => {
         const button = event.target.closest('button');
         const row = event.target.closest('.lancamento-row');
 
-        // Abrir Drawer de detalhes
+        // Abrir Drawer de detalhes ao clicar na linha (se não for botão, input ou link)
         if (row && !event.target.closest('button, input, a')) {
             const lancamentoId = row.dataset.lancamentoId;
             const drawer = document.getElementById('details-drawer');
@@ -788,7 +906,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
 
-        if (!button) return;
+        if (!button) return; // Se o clique não foi num botão, para aqui
 
         // Ações de lançamento (Aprovar, Recusar, etc.)
         const lancamentoId = button.dataset.lancamentoId;
@@ -824,7 +942,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     // =========================================================================
-    //  SEÇÃO 6: LÓGICA DO DRAWER, MODAL DE AJUSTE E FLATPICKR (COMPLETO)
+    //  SEÇÃO 7: LÓGICA DO DRAWER, MODAL DE AJUSTE E FLATPICKR
     // =========================================================================
     const drawer = document.getElementById('details-drawer');
     if (drawer) {
@@ -896,6 +1014,74 @@ document.addEventListener('DOMContentLoaded', function () {
             plugins: [ new monthSelectPlugin({ shorthand: true, dateFormat: "Y-m", altFormat: "F de Y" }) ]
         });
     }
-});
+
+    // =========================================================================
+    //  SEÇÃO 8: LÓGICA DO MODAL "GERAR REMESSA" (AJUSTADO E INTEGRADO)
+    // =========================================================================
+    const modalGerarRemessa = document.getElementById('modal-gerar-remessa');
+    if (modalGerarRemessa) {
+        const selectAllCheckbox = modalGerarRemessa.querySelector('#select-all-profissionais');
+        const profissionalCheckboxes = modalGerarRemessa.querySelectorAll('.check-profissional');
+        const searchInput = modalGerarRemessa.querySelector('#search-profissional');
+        const profissionalRows = modalGerarRemessa.querySelectorAll('.profissional-row');
+        const form = modalGerarRemessa.querySelector('form');
+        const submitButton = modalGerarRemessa.querySelector('#btn-confirmar-remessa');
+
+        // Lógica para o checkbox "Selecionar Todos"
+        if (selectAllCheckbox) {
+            selectAllCheckbox.addEventListener('change', function() {
+                profissionalRows.forEach(row => {
+                    // Seleciona apenas os checkboxes das linhas que estão visíveis
+                    if (row.style.display !== 'none') {
+                        const checkbox = row.querySelector('.check-profissional');
+                        if (checkbox) {
+                            checkbox.checked = this.checked;
+                        }
+                    }
+                });
+            });
+        }
+
+        // Lógica para o filtro de pesquisa em tempo real
+        if (searchInput) {
+            searchInput.addEventListener('input', function() {
+                const searchTerm = this.value.toLowerCase();
+                
+                profissionalRows.forEach(row => {
+                    const nomeProfissional = row.getAttribute('data-nome').toLowerCase();
+                    if (nomeProfissional.includes(searchTerm)) {
+                        row.style.display = ''; // Mostra a linha
+                    } else {
+                        row.style.display = 'none'; // Esconde a linha
+                    }
+                });
+                
+                // Desmarca o "Selecionar Todos" para evitar selecionar profissionais ocultos
+                if(selectAllCheckbox) {
+                    selectAllCheckbox.checked = false;
+                }
+            });
+        }
+
+        // Lógica para validar o envio do formulário
+        if (form) {
+            form.addEventListener('submit', function(event) {
+                const selecionados = Array.from(profissionalCheckboxes).filter(cb => cb.checked).length;
+                
+                if (selecionados === 0) {
+                    event.preventDefault(); // Impede o envio
+                    alert('Por favor, selecione pelo menos um profissional para gerar a remessa.');
+                } else {
+                    // Desabilita o botão para evitar cliques duplos
+                    if (submitButton) {
+                        submitButton.disabled = true;
+                        submitButton.querySelector('span').textContent = 'A gerar...';
+                    }
+                }
+            });
+        }
+    }
+
+}); // FIM DO document.addEventListener('DOMContentLoaded', ...);
 </script>
 {% endblock %}
