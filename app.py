@@ -1870,6 +1870,8 @@ def normalizar_texto(texto):
     texto = ''.join(c for c in unicodedata.normalize('NFD', texto) if unicodedata.category(c) != 'Mn')
     return texto.upper().strip()
 
+# No teu app.py
+
 @app.route('/lancamentos/importar', methods=['POST'])
 @login_required
 def importar_lancamentos():
@@ -1891,10 +1893,9 @@ def importar_lancamentos():
         return redirect(url_for('lancamentos_page'))
 
     try:
-        soma_detalhada = pd.DataFrame() # Inicia um DataFrame vazio
+        soma_detalhada = pd.DataFrame()
         nome_arquivo = arquivo.filename.lower()
         
-        # --- DECISÃO: O ARQUIVO É PDF OU EXCEL? ---
         if nome_arquivo.endswith('.pdf'):
             flash("Processando arquivo PDF...", "info")
             file_stream = io.BytesIO(arquivo.read())
@@ -1902,28 +1903,25 @@ def importar_lancamentos():
         
         elif nome_arquivo.endswith(('.xls', '.xlsx')):
             flash("Processando planilha Excel...", "info")
-            df = None # Inicializa o DataFrame como nulo
+            df = None
             try:
-                # Tenta primeiro ler como um ficheiro .xlsx moderno
                 df = pd.read_excel(arquivo, engine='openpyxl')
             except Exception:
-                # Se falhar, volta ao início do ficheiro para uma nova tentativa
-                arquivo.seek(0) 
+                arquivo.seek(0)
                 try:
-                    # Tenta ler como um ficheiro .xls antigo
                     df = pd.read_excel(arquivo, engine='xlrd')
                 except Exception as e:
-                    # Se ambos falharem, lança um erro claro
                     raise ValueError(f"Não foi possível ler o ficheiro Excel. Verifique o formato. Erro: {e}")
             
-            # Garante que o df foi criado com sucesso antes de prosseguir
             if df is None:
-                 raise ValueError("Ocorreu um erro inesperado e a planilha não pôde ser lida.")
+                raise ValueError("Ocorreu um erro inesperado e a planilha não pôde ser lida.")
 
+            # A sua função normalizar_texto converte para MAIÚSCULAS.
+            # Esta linha está 100% correta.
             df.columns = [normalizar_texto(col) for col in df.columns]
 
             if operadora.metodo_calculo == 'Por Senha':
-                flash(f"Operadora '{operadora.nome}' usa cálculo por Senhas Únicas.", 'info')
+                # As verificações devem ser em MAIÚSCULAS, como no seu código original.
                 nomes_possiveis = ['SENHA', 'AUTORIZACAO']
                 coluna_chave = next((nome for nome in nomes_possiveis if nome in df.columns), None)
                 if coluna_chave is None:
@@ -1931,7 +1929,7 @@ def importar_lancamentos():
                 
                 colunas_base = ['ESTADO'] if 'ESTADO' in df.columns else []
                 if 'AUDITOR' not in df.columns and 'FATURISTA' not in df.columns:
-                     raise ValueError("A planilha precisa ter pelo menos uma das colunas: 'AUDITOR' ou 'FATURISTA'.")
+                        raise ValueError("A planilha precisa ter pelo menos uma das colunas: 'AUDITOR' ou 'FATURISTA'.")
 
                 dfs_profissionais = []
                 if 'AUDITOR' in df.columns:
@@ -1948,126 +1946,144 @@ def importar_lancamentos():
                 soma_detalhada = df_unicos.groupby(['PROFISSIONAL'] + colunas_base).size().reset_index(name='QUANTIDADE')
 
             else: # Método 'Total'
-                    flash(f"Operadora '{operadora.nome}' usa cálculo Total de Lançamentos.", 'info')
-                    if 'AUDITOR' not in df.columns and 'FATURISTA' not in df.columns:
-                        raise ValueError("A planilha precisa ter as colunas 'AUDITOR' e/ou 'FATURISTA'.")
+                # As verificações devem ser em MAIÚSCULAS para corresponder ao normalizar_texto.
+                if 'AUDITOR' not in df.columns and 'FATURISTA' not in df.columns:
+                    raise ValueError("A planilha precisa ter as colunas 'AUDITOR' e/ou 'FATURISTA'.")
 
-                    # --- NOVA LÓGICA (MAIS SIMPLES E ROBUSTA) ---
-                    colunas_base = ['ESTADO'] if 'ESTADO' in df.columns else []
-                    dfs_para_somar = []
+                colunas_base = ['ESTADO'] if 'ESTADO' in df.columns else []
+                dfs_para_somar = []
 
-                    # Processa auditores se a coluna existir
-                    if 'AUDITOR' in df.columns:
-                        # Seleciona apenas as colunas necessárias e remove linhas onde o auditor é nulo
-                        df_auditores = df[['AUDITOR'] + colunas_base].dropna(subset=['AUDITOR']).copy()
-                        df_auditores.rename(columns={'AUDITOR': 'PROFISSIONAL'}, inplace=True)
-                        dfs_para_somar.append(df_auditores)
+                if 'AUDITOR' in df.columns:
+                    df_auditores = df[['AUDITOR'] + colunas_base].dropna(subset=['AUDITOR']).copy()
+                    df_auditores.rename(columns={'AUDITOR': 'PROFISSIONAL'}, inplace=True)
+                    dfs_para_somar.append(df_auditores)
 
-                    # Processa faturistas se a coluna existir
-                    if 'FATURISTA' in df.columns:
-                        # Seleciona apenas as colunas necessárias e remove linhas onde o faturista é nulo
-                        df_faturistas = df[['FATURISTA'] + colunas_base].dropna(subset=['FATURISTA']).copy()
-                        df_faturistas.rename(columns={'FATURISTA': 'PROFISSIONAL'}, inplace=True)
-                        dfs_para_somar.append(df_faturistas)
-                    
-                    # Concatena os dataframes e faz um único groupby
-                    if dfs_para_somar:
-                        df_completo = pd.concat(dfs_para_somar)
-                        soma_detalhada = df_completo.groupby(['PROFISSIONAL'] + colunas_base).size().reset_index(name='QUANTIDADE')
-                    else:
-                        soma_detalhada = pd.DataFrame(columns=['PROFISSIONAL'] + colunas_base + ['QUANTIDADE'])
+                if 'FATURISTA' in df.columns:
+                    df_faturistas = df[['FATURISTA'] + colunas_base].dropna(subset=['FATURISTA']).copy()
+                    df_faturistas.rename(columns={'FATURISTA': 'PROFISSIONAL'}, inplace=True)
+                    dfs_para_somar.append(df_faturistas)
+                
+                if dfs_para_somar:
+                    df_completo = pd.concat(dfs_para_somar)
+                    soma_detalhada = df_completo.groupby(['PROFISSIONAL'] + colunas_base).size().reset_index(name='QUANTIDADE')
+                else:
+                    soma_detalhada = pd.DataFrame(columns=['PROFISSIONAL'] + colunas_base + ['QUANTIDADE'])
         else:
-            raise ValueError("Formato de arquivo não suportado. Por favor, envie .xls, .xlsx ou .pdf")
-
-        # --- FIM DA DECISÃO ---
+            raise ValueError("Formato de arquivo não suportado.")
 
         if soma_detalhada.empty:
             flash("Nenhum dado válido para lançamento foi encontrado no arquivo.", "warning")
             return redirect(url_for('lancamentos_page'))
-# --- NOVA ETAPA DE ANÁLISE DA IA ---
         
-        # 1. Executa as verificações de IA
+        # O resto da sua lógica para preparar os dados para a revisão está correta.
         avisos_duplicidade = verificar_duplicidade_transacional(soma_detalhada, id_operadora)
-        # Futuramente, outras verificações (contrato, comportamento) seriam chamadas aqui
-        
-        # 2. Separa os lançamentos "limpos" dos "com avisos"
-        indices_com_aviso = {aviso['linha_planilha'] - 2 for aviso in avisos_duplicidade}
-        
-        lancamentos_com_avisos = [aviso for aviso in avisos_duplicidade]
-        lancamentos_validos = [row.to_dict() for index, row in soma_detalhada.iterrows() if index not in indices_com_aviso]
-        # --- ADICIONE A LINHA ABAIXO ---
         avisos_contrato = verificar_validade_contratual(soma_detalhada, id_operadora, id_servico)
-        # --- ADICIONE ESTAS DUAS LINHAS ---
         avisos_atividade = verificar_atividade_atipica(soma_detalhada, id_operadora, id_servico)
         avisos_geografia = verificar_geografia_incomum(soma_detalhada)
-        # Junta todos os avisos em uma única lista
         todos_os_avisos = avisos_duplicidade + avisos_contrato + avisos_atividade + avisos_geografia
-        
-        # 2. Separa os lançamentos "limpos" dos "com avisos"
-        indices_com_aviso = {aviso['linha_planilha'] - 2 for aviso in todos_os_avisos}
-        
-        lancamentos_com_avisos = [aviso for aviso in todos_os_avisos]
+        indices_com_aviso = {aviso['linha_planilha'] - 2 for aviso in todos_os_avisos if 'linha_planilha' in aviso}
+        lancamentos_com_avisos = todos_os_avisos
         lancamentos_validos = [row.to_dict() for index, row in soma_detalhada.iterrows() if index not in indices_com_aviso]
-        # 3. Salva os resultados na sessão para a próxima página ler
+        
         session['lancamentos_validos'] = lancamentos_validos
         session['lancamentos_com_avisos'] = lancamentos_com_avisos
         session['id_operadora_importacao'] = id_operadora
         session['id_servico_importacao'] = id_servico
         session['data_lancamento_importacao'] = data_lancamento.strftime('%Y-%m-%d')
         
-        # 4. Redireciona para a nova tela de revisão
         return redirect(url_for('revisar_importacao'))
 
     except Exception as e:
         db.session.rollback()
         flash(f"Ocorreu um erro crítico ao processar o arquivo: {e}", 'danger')
-        # 5. Criação dos lançamentos com a lógica de busca de usuário mais robusta
-        lancamentos_criados = 0
-        todos_usuarios_db = User.query.all()
-        # Cria um "mapa" de busca otimizado, com nomes normalizados
-        mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in todos_usuarios_db}
+        return redirect(url_for('lancamentos_page'))
+def processar_planilha_excel(arquivo, operadora):
+    """
+    Lê um arquivo de planilha (xls ou xlsx), processa os dados e retorna um DataFrame padronizado.
+    
+    Args:
+        arquivo: O objeto do arquivo enviado pelo formulário.
+        operadora: O objeto da operadora para determinar o método de cálculo.
+        
+    Returns:
+        Um pandas DataFrame com as colunas 'PROFISSIONAL', 'QUANTIDADE' e, opcionalmente, 'ESTADO'.
+    """
+    df = None
+    try:
+        # Tenta primeiro ler como um ficheiro .xlsx moderno
+        df = pd.read_excel(arquivo, engine='openpyxl')
+    except Exception:
+        # Se falhar, volta ao início do ficheiro para uma nova tentativa
+        arquivo.seek(0) 
+        try:
+            # Tenta ler como um ficheiro .xls antigo
+            df = pd.read_excel(arquivo, engine='xlrd')
+        except Exception as e:
+            raise ValueError(f"Não foi possível ler o ficheiro Excel. Verifique o formato. Erro: {e}")
+    
+    if df is None:
+        raise ValueError("Ocorreu um erro inesperado e a planilha não pôde ser lida.")
 
-        for index, row in soma_detalhada.iterrows():
-            nome_da_planilha = row['PROFISSIONAL']
-            if pd.isna(nome_da_planilha): continue
+    # Padroniza os nomes de todas as colunas
+    df.columns = [normalizar_texto(col) for col in df.columns]
 
-            # Normaliza o nome do arquivo para uma busca consistente
-            nome_normalizado_planilha = normalizar_texto(nome_da_planilha)
-            # Busca no mapa
-            user = mapa_usuarios.get(nome_normalizado_planilha)
-            
-            if user:
-                contrato = Contrato.query.filter_by(id_user=user.id, id_operadora=id_operadora, id_servico=id_servico).first()
-                if contrato:
-                    quantidade = int(row['QUANTIDADE'])
-                    estado_uf = row.get('ESTADO', None)
-                    valor_unitario = contrato.valor
-                    valor_total = quantidade * valor_unitario
-                    novo_lancamento = Lancamento(
-                        data=data_lancamento, quantidade=quantidade, valor_unitario_contrato=valor_unitario,
-                        valor_total_repasse=valor_total, id_user=user.id, id_operadora=id_operadora,
-                        id_servico=id_servico, uf=estado_uf
-                    )
-                    db.session.add(novo_lancamento)
-                    verificar_anomalias_lancamento(novo_lancamento)
-                    lancamentos_criados += 1
-                else:
-                    flash(f"Aviso: Contrato não encontrado para '{user.nome_completo}'.", 'warning')
-            else:
-                flash(f"Aviso: Profissional '{nome_da_planilha}' da planilha não foi encontrado no banco.", 'warning')
+    # --- LÓGICA FLEXÍVEL PARA IDENTIFICAR COLUNAS ---
+    # !!! ESTE É O LOCAL CENTRAL PARA AJUSTAR NOMES DE COLUNAS !!!
+    possiveis_nomes_auditor = ['auditor', 'auditor responsavel']
+    possiveis_nomes_faturista = ['faturista', 'executor', 'profissional', 'nome do profissional', 'dentista executante']
+    
+    coluna_auditor = next((col for col in possiveis_nomes_auditor if col in df.columns), None)
+    coluna_faturista = next((col for col in possiveis_nomes_faturista if col in df.columns), None)
 
-        if lancamentos_criados > 0:
-            registrar_log('IMPORTACAO_LANCAMENTOS', f'Importou {lancamentos_criados} lançamentos do arquivo {arquivo.filename}.')
-            db.session.commit()
-            flash(f"{lancamentos_criados} lançamento(s) importado(s) com sucesso!", 'success')
-        else:
-            flash("Nenhum lançamento foi criado. Verifique os avisos ou os dados da planilha.", 'danger')
-            
-    except Exception as e:
-        db.session.rollback()
-        flash(f"Ocorreu um erro crítico ao processar o arquivo: {e}", 'danger')
+    soma_detalhada = pd.DataFrame() # Inicia um DataFrame vazio para o resultado
 
-    return redirect(url_for('lancamentos_page'))
+    if operadora.metodo_calculo == 'Por Senha':
+        possiveis_nomes_chave = ['senha', 'autorizacao', 'guia']
+        coluna_chave = next((nome for nome in possiveis_nomes_chave if nome in df.columns), None)
+        if coluna_chave is None:
+            raise ValueError("Método 'Por Senha' requer uma coluna como SENHA ou AUTORIZAÇÃO.")
+        
+        if not coluna_auditor and not coluna_faturista:
+            raise ValueError("A planilha precisa ter uma coluna para o profissional (ex: 'AUDITOR').")
+
+        colunas_base = ['estado'] if 'estado' in df.columns else []
+        dfs_profissionais = []
+        
+        if coluna_auditor:
+            df_auditores = df.rename(columns={coluna_auditor: 'PROFISSIONAL'})[['PROFISSIONAL'] + colunas_base + [coluna_chave]].copy()
+            dfs_profissionais.append(df_auditores)
+        if coluna_faturista:
+            df_faturistas = df.rename(columns={coluna_faturista: 'PROFISSIONAL'})[['PROFISSIONAL'] + colunas_base + [coluna_chave]].copy()
+            dfs_profissionais.append(df_faturistas)
+        
+        df_completo = pd.concat(dfs_profissionais)
+        df_completo.dropna(subset=['PROFISSIONAL', coluna_chave], inplace=True)
+        colunas_para_unicidade = ['PROFISSIONAL'] + colunas_base + [coluna_chave]
+        df_unicos = df_completo.drop_duplicates(subset=colunas_para_unicidade)
+        soma_detalhada = df_unicos.groupby(['PROFISSIONAL'] + colunas_base).size().reset_index(name='QUANTIDADE')
+
+    else: # Método 'Total'
+        if not coluna_auditor and not coluna_faturista:
+            raise ValueError("A planilha precisa ter uma coluna para o profissional (ex: 'AUDITOR', 'FATURISTA', 'EXECUTOR').")
+
+        colunas_base = ['estado'] if 'estado' in df.columns else []
+        dfs_para_somar = []
+
+        if coluna_auditor:
+            df_auditores = df[[coluna_auditor] + colunas_base].dropna(subset=[coluna_auditor]).copy()
+            df_auditores.rename(columns={coluna_auditor: 'PROFISSIONAL'}, inplace=True)
+            dfs_para_somar.append(df_auditores)
+
+        if coluna_faturista:
+            df_faturistas = df[[coluna_faturista] + colunas_base].dropna(subset=[coluna_faturista]).copy()
+            df_faturistas.rename(columns={coluna_faturista: 'PROFISSIONAL'}, inplace=True)
+            dfs_para_somar.append(df_faturistas)
+        
+        if dfs_para_somar:
+            df_completo = pd.concat(dfs_para_somar)
+            soma_detalhada = df_completo.groupby(['PROFISSIONAL'] + colunas_base).size().reset_index(name='QUANTIDADE')
+
+    return soma_detalhada
 @app.route('/lancamento/excluir/<int:id>', methods=['POST'])
 @login_required
 def excluir_lancamento(id):

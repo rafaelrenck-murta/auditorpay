@@ -32,7 +32,7 @@
       </h3>
     </header>
     <div class="table-container">
-      <table id="tabela-revisao-validos">
+      <table id="tabela-revisao-avisos">
         <thead>
           <tr>
             <th>Profissional da Planilha</th>
@@ -68,7 +68,7 @@
       <h3>
         <i data-lucide="list-checks"></i>
         Lançamentos Válidos Prontos para Importar
-        <span class="muted">({{ lancamentos_validos|length }})</span>
+        <span class="muted">({{ lancamentos_para_revisao|length }})</span>
       </h3>
       <div class="header-controls" style="margin-left:auto; gap:.5rem;">
         <label class="select-all">
@@ -91,40 +91,40 @@
           </tr>
         </thead>
         <tbody>
-    {% for item in lancamentos_para_revisao %}
-    <tr id="row-{{ loop.index0 }}">
-        <td style="text-align: center;">
-            <input type="checkbox" name="importar_lancamento" value="{{ loop.index0 }}" checked>
-        </td>
-        <td>
-            <div class="profissional-display">
+          {% for item in lancamentos_para_revisao %}
+          <tr id="row-{{ loop.index0 }}">
+            <td style="text-align: center;">
+              <input type="checkbox" name="importar_lancamento" value="{{ loop.index0 }}" checked>
+            </td>
+            <td>
+              <div class="profissional-display">
                 <span class="nome-profissional">
-                    {% if item.match_user %}
-                        {{ item.match_user.nome_completo }}
-                    {% else %}
-                        <span style="color: #dc2626;">Nenhuma correspondência encontrada</span>
-                    {% endif %}
+                  {% if item.match_user %}
+                    {{ item.match_user.nome_completo }}
+                  {% else %}
+                    <span style="color: #dc2626;">Nenhuma correspondência encontrada</span>
+                  {% endif %}
                 </span>
                 <button type="button" class="btn btn-sm btn-change-user" data-row-index="{{ loop.index0 }}">Alterar</button>
-            </div>
-            <div class="profissional-select-container" style="display: none;"></div>
-            <input type="hidden" name="user_id_{{ loop.index0 }}" value="{{ item.match_user.id if item.match_user else '' }}">
-            <small style="color: #64748b; display: block; margin-top: 4px;">
+              </div>
+              <div class="profissional-select-container" style="display: none;"></div>
+              <input type="hidden" name="user_id_{{ loop.index0 }}" value="{{ item.match_user.id if item.match_user else '' }}">
+              <small style="color: #64748b; display: block; margin-top: 4px;">
                 Nome original da planilha: "{{ item.original.PROFISSIONAL }}"
-            </small>
-        </td>
-        <td>
-            <input type="text" name="estado_{{ loop.index0 }}" value="{{ item.original.ESTADO or 'N/A' }}" style="max-width: 80px;">
-        </td>
-        <td>
-            <input type="number" name="quantidade_{{ loop.index0 }}" value="{{ item.original.QUANTIDADE }}" min="1" required class="form-control">
-        </td>
-        <td style="text-align: center;">
-            <button type="button" class="btn btn-sm btn-danger btn-remove-row" data-row-id="{{ loop.index0 }}"><i data-lucide="trash-2"></i></button>
-        </td>
-    </tr>
-    {% endfor %}
-</tbody>
+              </small>
+            </td>
+            <td>
+              <input type="text" name="estado_{{ loop.index0 }}" value="{{ item.original.ESTADO or 'N/A' }}" style="max-width: 80px;">
+            </td>
+            <td>
+              <input type="number" name="quantidade_{{ loop.index0 }}" value="{{ item.original.QUANTIDADE }}" min="1" required class="form-control">
+            </td>
+            <td style="text-align: center;">
+              <button type="button" class="btn btn-sm btn-danger btn-remove-row" data-row-id="{{ loop.index0 }}"><i data-lucide="trash-2"></i></button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
       </table>
     </div>
   </article>
@@ -135,44 +135,32 @@
   .icon-pill { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; background: linear-gradient(135deg, var(--cor-primaria-sombra), rgba(0,0,0,0.04)); border: 1px solid var(--cor-borda); }
   .icon-pill [data-lucide] { width: 20px; height: 20px; color: var(--cor-primaria); }
   .muted { color: var(--cor-texto-secundario); }
-
   .help-warning { color: #b45309; display: block; margin-top: 4px; }
   .input-uf { max-width: 80px; }
-
   .select-all { display: inline-flex; align-items: center; gap:.5rem; user-select: none; }
-
-  /* sticky header para tabelas longas */
   .table-container thead th { position: sticky; top: 0; background: var(--cor-superficie); z-index: 1; }
-
-  /* remoção suave */
   .row-hidden { opacity: .35; filter: grayscale(0.2); display: none; }
 </style>
 {% endblock %}
 
 {% block scripts %}
-<script>
-    // Passa a lista de profissionais do Flask (app.py) para uma variável JavaScript global nesta página
+{{ super() }} <script>
     const todosProfissionais = {{ profissionais_json | safe }};
 
     document.addEventListener('DOMContentLoaded', function() {
-        // Usa o ID que acabámos de adicionar à tabela
         const tabela = document.querySelector('#tabela-revisao-validos'); 
         
-        // PASSO DE VERIFICAÇÃO: Se não encontrar a tabela, avisa no console.
         if (!tabela) {
-            console.error("ERRO CRÍTICO: A tabela com o id 'tabela-revisao-validos' não foi encontrada. O script não pode continuar.");
+            console.error("ERRO: Tabela '#tabela-revisao-validos' não foi encontrada.");
             return;
         }
-
-        console.log("SUCESSO: Tabela de revisão encontrada. A monitorizar cliques...");
 
         tabela.addEventListener('click', function(event) {
             const changeBtn = event.target.closest('.btn-change-user');
             const removeBtn = event.target.closest('.btn-remove-row');
 
-            // --- Lógica para o botão "Alterar" ---
+            // --- Lógica para o botão 'Alterar' ---
             if (changeBtn) {
-                console.log("Botão 'Alterar' clicado!");
                 const rowIndex = changeBtn.dataset.rowIndex;
                 const row = document.getElementById(`row-${rowIndex}`);
                 if (!row) return;
@@ -181,50 +169,81 @@
                 const selectContainer = row.querySelector('.profissional-select-container');
                 const hiddenInput = row.querySelector(`input[name="user_id_${rowIndex}"]`);
 
-                // Esconde o texto e o botão "Alterar" para dar lugar ao dropdown
                 displayDiv.style.display = 'none';
 
-                // Cria o elemento <select>
                 const selectEl = document.createElement('select');
                 
-                // Popula o select com todos os profissionais da nossa variável JS
+                const placeholderOption = document.createElement('option');
+                selectEl.appendChild(placeholderOption);
+
                 todosProfissionais.forEach(prof => {
                     const option = document.createElement('option');
                     option.value = prof.id;
                     option.textContent = prof.text;
-                    // Pré-seleciona o profissional que já estava associado
-                    if (prof.id == hiddenInput.value) {
+                    if (prof.id == parseInt(hiddenInput.value, 10)) {
                         option.selected = true;
                     }
                     selectEl.appendChild(option);
                 });
 
-                // Atualiza o valor do profissional quando a seleção muda
                 selectEl.addEventListener('change', () => {
                     hiddenInput.value = selectEl.value;
                 });
                 
-                // Adiciona o <select> à página e o inicializa com a biblioteca Select2
-                selectContainer.innerHTML = ''; // Limpa antes de adicionar
+                selectContainer.innerHTML = '';
                 selectContainer.appendChild(selectEl);
+                
                 if (typeof jQuery !== 'undefined' && jQuery.fn.select2) {
-                    jQuery(selectEl).select2({ width: '100%' });
+                    jQuery(selectEl).select2({ 
+                        width: '100%',
+                        placeholder: 'Selecione um profissional' 
+                    });
+                } else {
+                    console.error("jQuery ou Select2 não foram encontrados. O dropdown avançado não pode ser criado.");
                 }
                 selectContainer.style.display = 'block';
             }
 
-            // --- Lógica para o botão "Remover" (lixeira) ---
+            // --- Lógica para o botão 'Excluir' ---
             if (removeBtn) {
-                console.log("Botão 'Remover' clicado!");
                 const rowIndex = removeBtn.dataset.rowId;
                 const row = document.getElementById('row-' + rowIndex);
-                const checkbox = row.querySelector('input[type="checkbox"]');
-                if (row && checkbox) {
+                
+                if (row) {
+                    const checkbox = row.querySelector('input[type="checkbox"]');
                     row.style.display = 'none';
-                    checkbox.checked = false; // Garante que não será importado
+                    if (checkbox) {
+                        checkbox.checked = false; 
+                    }
                 }
             }
         });
+
+        // Lógica adicional para contagem de selecionados
+        const masterCheck = document.getElementById('master-check');
+        const checkboxes = tabela.querySelectorAll('input[name="importar_lancamento"]');
+        const selCount = document.getElementById('sel-count');
+
+        function updateCount() {
+            const count = tabela.querySelectorAll('input[name="importar_lancamento"]:checked').length;
+            if(selCount) selCount.textContent = count;
+        }
+
+        if (masterCheck && checkboxes.length > 0 && selCount) {
+            masterCheck.addEventListener('change', function() {
+                checkboxes.forEach(cb => {
+                    cb.checked = masterCheck.checked;
+                });
+                updateCount();
+            });
+
+            checkboxes.forEach(cb => {
+                cb.addEventListener('change', updateCount);
+            });
+            
+            // Inicia a contagem
+            updateCount();
+        }
     });
 </script>
 {% endblock %}
