@@ -3331,12 +3331,10 @@ def marcar_notificacao_lida(id):
 @app.route('/lancamentos/revisar', methods=['GET', 'POST'])
 @login_required
 def revisar_importacao():
-    # Pega os dados que foram pré-processados e salvos na sessão do usuário
-    lancamentos_com_avisos = session.get('lancamentos_com_avisos', [])
-    
     if request.method == 'POST':
-        lancamentos_criados = 0
+        # --- LÓGICA POST (IMPORTAÇÃO) OTIMIZADA ---
         
+        # Pega dados da sessão
         id_operadora = session.get('id_operadora_importacao')
         id_servico = session.get('id_servico_importacao')
         data_lancamento_str = session.get('data_lancamento_importacao')
@@ -3344,54 +3342,85 @@ def revisar_importacao():
 
         # Pega a lista de ÍNDICES das linhas que o usuário marcou para importar
         indices_para_importar = request.form.getlist('importar_lancamento')
+        
+        lancamentos_para_criar = []
+        
+        # 1. COLETA DE DADOS DO FORMULÁRIO
+        dados_do_form = {}
+        user_ids_unicos = set()
 
         for indice in indices_para_importar:
-            try:
-                # Pega os dados editados do formulário para esta linha específica
-                novo_user_id = request.form.get(f'user_id_{indice}', type=int)
-                nova_quantidade = request.form.get(f'quantidade_{indice}', type=int)
-                novo_estado = request.form.get(f'estado_{indice}')
-                
-                if not novo_user_id or not nova_quantidade:
-                    continue
-                
-                contrato = Contrato.query.filter_by(id_user=novo_user_id, id_operadora=id_operadora, id_servico=id_servico).first()
+            user_id = request.form.get(f'user_id_{indice}', type=int)
+            quantidade = request.form.get(f'quantidade_{indice}', type=int)
+            
+            if user_id and quantidade:
+                dados_do_form[indice] = {
+                    'user_id': user_id,
+                    'quantidade': quantidade,
+                    'estado': request.form.get(f'estado_{indice}')
+                }
+                user_ids_unicos.add(user_id)
 
-                if contrato:
-                    novo_lancamento = Lancamento(
-                        data=data_lancamento,
-                        quantidade=nova_quantidade,
-                        valor_unitario_contrato=contrato.valor,
-                        valor_total_repasse=nova_quantidade * contrato.valor,
-                        id_user=novo_user_id,
-                        id_operadora=id_operadora,
-                        id_servico=id_servico,
-                        uf=novo_estado if novo_estado and novo_estado != 'N/A' else None
-                    )
-                    db.session.add(novo_lancamento)
-                    lancamentos_criados += 1
-                else:
-                    user = User.query.get(novo_user_id)
-                    flash(f"Aviso: Contrato não encontrado para '{user.nome_completo if user else 'ID desconhecido'}' após a correção.", 'warning')
-            except Exception as e:
-                flash(f"Erro ao processar a linha {int(indice) + 1}: {e}", "danger")
+        if not user_ids_unicos:
+            flash("Nenhum lançamento válido foi selecionado para importação.", 'warning')
+            return redirect(url_for('revisar_importacao'))
 
-        if lancamentos_criados > 0:
-            db.session.commit()
-            flash(f"{lancamentos_criados} lançamento(s) importado(s) com sucesso!", 'success')
-        else:
-            flash("Nenhum lançamento foi importado. Verifique os avisos ou os dados do formulário.", 'warning')
+        # 2. CONSULTAS EM MASSA (MUITO MAIS RÁPIDO)
+        contratos_encontrados = Contrato.query.filter(
+            Contrato.id_user.in_(list(user_ids_unicos)),
+            Contrato.id_operadora == id_operadora,
+            Contrato.id_servico == id_servico
+        ).all()
+        mapa_contratos = {c.id_user: c for c in contratos_encontrados}
+
+        usuarios_encontrados = User.query.filter(User.id.in_(list(user_ids_unicos))).all()
+        mapa_usuarios = {u.id: u for u in usuarios_encontrados}
+
+        # 3. PROCESSAMENTO EM MEMÓRIA
+        for indice in indices_para_importar:
+            dados = dados_do_form.get(indice)
+            if not dados:
+                continue
+
+            contrato = mapa_contratos.get(dados['user_id'])
+
+            if contrato:
+                novo_lancamento = Lancamento(
+                    data=data_lancamento,
+                    quantidade=dados['quantidade'],
+                    valor_unitario_contrato=contrato.valor,
+                    valor_total_repasse=dados['quantidade'] * contrato.valor,
+                    id_user=dados['user_id'],
+                    id_operadora=id_operadora,
+                    id_servico=id_servico,
+                    uf=dados['estado'] if dados['estado'] and dados['estado'] != 'N/A' else None
+                )
+                lancamentos_para_criar.append(novo_lancamento)
+            else:
+                user = mapa_usuarios.get(dados['user_id'])
+                flash(f"Aviso: Contrato não encontrado para '{user.nome_completo if user else 'ID desconhecido'}' e não foi importado.", 'warning')
+
+        # 4. SALVAR EM MASSA
+        try:
+            if lancamentos_para_criar:
+                db.session.add_all(lancamentos_para_criar)
+                db.session.commit()
+                flash(f"{len(lancamentos_para_criar)} lançamento(s) importado(s) com sucesso!", 'success')
+            else:
+                flash("Nenhum lançamento foi importado. Verifique os avisos ou os dados do formulário.", 'warning')
+        except Exception as e:
+            db.session.rollback()
+            flash(f"Ocorreu um erro ao salvar os lançamentos no banco de dados: {e}", "danger")
         
         # Limpa a sessão após o uso
         session.pop('lancamentos_validos', None)
         session.pop('lancamentos_com_avisos', None)
         
-        # O 'return' que estava a faltar!
         return redirect(url_for('lancamentos_page'))
 
-    # A lógica GET permanece a mesma que já tínhamos implementado
     else: # Método GET
-        # Import json no topo do seu app.py se ainda não o tiver: import json
+        # --- LÓGICA GET (EXIBIÇÃO DA PÁGINA) ---
+        
         lancamentos_validos_sessao = session.get('lancamentos_validos', [])
         lancamentos_com_avisos = session.get('lancamentos_com_avisos', [])
         
@@ -3400,13 +3429,14 @@ def revisar_importacao():
         # Converte a lista de profissionais para um formato JSON que o JavaScript consegue ler
         profissionais_json = json.dumps([{'id': p.id, 'text': p.nome_completo} for p in profissionais_ativos])
         
-        # Lógica de correspondência que já tínhamos, agora passa o objeto User inteiro
-        mapa_usuarios = {normalizar_texto(u.nome_completo): u for u in profissionais_ativos}
+        # Lógica de correspondência para exibir na tela
+        mapa_usuarios_normalizados = {normalizar_texto(u.nome_completo): u for u in profissionais_ativos}
         lancamentos_para_revisao = []
+
         for lanc_original in lancamentos_validos_sessao:
             nome_planilha = lanc_original.get('PROFISSIONAL', '')
             nome_normalizado = normalizar_texto(nome_planilha)
-            usuario_correspondente = mapa_usuarios.get(nome_normalizado)
+            usuario_correspondente = mapa_usuarios_normalizados.get(nome_normalizado)
             
             lancamentos_para_revisao.append({
                 'original': lanc_original,
@@ -3416,7 +3446,7 @@ def revisar_importacao():
         return render_template('revisar_importacao.html',
                                lancamentos_para_revisao=lancamentos_para_revisao,
                                lancamentos_com_avisos=lancamentos_com_avisos,
-                               profissionais_json=profissionais_json) # Envia a nova lista em JSON
+                               profissionais_json=profissionais_json)
 def _gerar_dados_extrato(profissional_id, data_inicio_str, data_fim_str):
     """
     Busca e processa os dados para o extrato de um único profissional.
