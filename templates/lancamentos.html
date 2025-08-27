@@ -337,40 +337,51 @@ select:required:invalid { color: var(--muted); }
   </div>
 
   {% if pagination.pages > 1 %}
-  <footer class="card-footer" style="padding:1rem 1.25rem; border-top: 1px solid var(--border);">
-    <nav aria-label="Paginação de lançamentos">
-      <ul class="pagination">
-        <li class="{{ 'disabled' if not pagination.has_prev }}">
-          {% if pagination.has_prev %}
-            <a href="{{ url_for('lancamentos_page', page=pagination.prev_num, **request.args) }}">&laquo; Anterior</a>
-          {% else %}
-            <span>&laquo; Anterior</span>
-          {% endif %}
-        </li>
+<footer class="card-footer" style="padding:1rem 1.25rem; border-top: 1px solid var(--border);">
+  <nav aria-label="Paginação de lançamentos">
+      
+    {# 1. Cria uma cópia dos argumentos da URL atual (ex: filtros) #}
+    {% set new_args = request.args.copy() %}
+    
+    {# 2. Remove o argumento 'page' antigo desta cópia para evitar duplicidade #}
+    {% do new_args.pop('page', None) %}
 
-        {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
-          {% if page_num %}
-            {% if page_num != pagination.page %}
-              <li><a href="{{ url_for('lancamentos_page', page=page_num, **request.args) }}">{{ page_num }}</a></li>
-            {% else %}
-              <li class="active"><span>{{ page_num }}</span></li>
-            {% endif %}
-          {% else %}
-            <li><span class="disabled">...</span></li>
-          {% endif %}
-        {% endfor %}
+    <ul class="pagination">
+      {# Link "Anterior" #}
+      <li class="{{ 'disabled' if not pagination.has_prev }}">
+        {% if pagination.has_prev %}
+          {# 3. Usa a cópia limpa (new_args) para construir a URL #}
+          <a href="{{ url_for('lancamentos_page', page=pagination.prev_num, **new_args) }}">&laquo; Anterior</a>
+        {% else %}
+          <span>&laquo; Anterior</span>
+        {% endif %}
+      </li>
 
-        <li class="{{ 'disabled' if not pagination.has_next }}">
-          {% if pagination.has_next %}
-            <a href="{{ url_for('lancamentos_page', page=pagination.next_num, **request.args) }}">Próxima &raquo;</a>
+      {# Links das páginas #}
+      {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+        {% if page_num %}
+          {% if page_num != pagination.page %}
+            <li><a href="{{ url_for('lancamentos_page', page=page_num, **new_args) }}">{{ page_num }}</a></li>
           {% else %}
-            <span>Próxima &raquo;</span>
+            <li class="active"><span>{{ page_num }}</span></li>
           {% endif %}
-        </li>
-      </ul>
-    </nav>
-  </footer>
-  {% endif %}
+        {% else %}
+          <li><span class="disabled">...</span></li>
+        {% endif %}
+      {% endfor %}
+
+      {# Link "Próxima" #}
+      <li class="{{ 'disabled' if not pagination.has_next }}">
+        {% if pagination.has_next %}
+          <a href="{{ url_for('lancamentos_page', page=pagination.next_num, **new_args) }}">Próxima &raquo;</a>
+        {% else %}
+          <span>Próxima &raquo;</span>
+        {% endif %}
+      </li>
+    </ul>
+  </nav>
+</footer>
+{% endif %}
 </article>
 
 <div id="modal-manual" class="modal-overlay" aria-hidden="true">

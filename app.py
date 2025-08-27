@@ -61,6 +61,7 @@ LISTA_UFS = [
 
 # --- 1. CONFIGURAÇÃO DA APLICAÇÃO (AGORA SEGURA) ---
 app = Flask(__name__)
+app.jinja_env.add_extension('jinja2.ext.do')
 
 
 # Lê os segredos a partir das variáveis de ambiente (do ficheiro .env)
